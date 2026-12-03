@@ -6,3 +6,15 @@
 .ctip p{margin:6px 0 0}
 .favt:hover{box-shadow:0 2px 10px rgba(0,0,0,.18)}
 #pg table td a{color:inherit;text-decoration:underline dotted}
+/* searchable pick-lists */
+.pk{position:relative;display:block;min-width:0}
+.pk-in{width:100%}
+.pk-native{position:absolute;left:0;bottom:0;width:1px;height:1px;opacity:0;pointer-events:none}
+.pk-panel{position:fixed;z-index:2147483000;overflow:auto;background:var(--s);color:var(--t);border:1px solid var(--bd);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.35);padding:4px}
+.pk-i{padding:7px 10px;border-radius:7px;cursor:pointer;font-size:14px}
+.pk-i.hi,.pk-i:hover{background:var(--acs,rgba(120,120,255,.18))}
+.pk-i.sel{font-weight:700}
+.pk-g{padding:6px 10px;font-size:12px;opacity:.65;text-transform:uppercase;letter-spacing:.04em}
+.pkbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px}
+.pkbar .pkq{flex:1;min-width:150px}
+.lotrow input,.lotrow select{width:100%}

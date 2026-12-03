@@ -3,6 +3,17 @@
 Stock, purchases, sales, memo, cutting jobs, cash book, reports and now cloud sync for a gem business.
 Runs in the browser, works offline, installs on a phone. No build step.
 
+## Version 4.1: lots, investor funding, searchable pick-lists, post-dated cheques
+
+New: `js/modules/lots.js`, `js/modules/pick.js`. Rewritten: `cheques.js`. Changed: `acct.js` (lot funding, investor profit share, `lotReport`), `stock.js`, `purchases.js`, `partners.js`, `financial.js`, `proof.js`, `vouchers.js`, `banks.js`, `finder.js`, `sales.js`/`memo.js`/`quotes.js` (lot shown in stone lists), `index.html`, `menu.js`, `access.js`, `coach.js`.
+
+- **Buy lot / single**: categories with carats, rate per ct and amount (rate and amount follow each other), totals, Paid from (several accounts), cheques issued, and investors (amount, profit share %, paid the supplier directly or gave you the money). Creates one parcel per category, tagged to the lot.
+- **Investor accounting**: direct funding = Dr Supplier, Cr Investor. Money received = Dr Bank, Cr Investor. On each sale the investor is credited their % of the profit (or loss). Capital is released in proportion to cost sold. "Due now" = released + profit share − paid. Lots page and Lot page show all of it; Investors, Receivables & Payables and the Balance Sheet include investors.
+- **Existing reports** (Financial Reports): Stock, Sales and Purchases can be grouped by Lot and by Funded by; Expenses by Company / linked to purchase; Balance Sheet includes investor liabilities. Stock list and Purchases list have Lot columns and Lot / Category filters.
+- **Search everywhere**: every drop-down with 6+ choices is type-to-search; stone tick-lists (invoice, memo, returns, quotation) have search plus category and lot filters.
+- **Cheques**: In hand → Deposited → Cleared / Returned / Cancelled. Link to invoices or purchases; add from the invoice form, the lot purchase form, Receive/Pay, Receipt/Payment vouchers or the desk. Posts on the clearing date. Returned cheques record reason and bank charge, can recover it from the customer. Calendar shows cheques coming in and going out with the expected money after each period. Receivables & Payables shows amounts covered by cheques.
+- `npm run check` now runs 33 accounting checks.
+
 ## Version 4.0: real double-entry accounting
 
 New files: `js/core/acct.js` (the engine), `js/modules/{books,vouchers,banks,finder,favs,coach}.js`, `css/books.css`, `tools/test-acct.js`.

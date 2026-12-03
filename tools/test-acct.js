@@ -8,9 +8,9 @@ function world() {
   const D = {
     accts: ['Cash', 'HNB-Current'], open: { Cash: 100000, 'HNB-Current': 500000 }, banks: [{ n: 'HNB-Current', kind: 'bank' }],
     parties: [{ id: 'sup', name: 'Supplier A', type: 'Supplier' }, { id: 'cus', name: 'Customer B', type: 'Customer' }, { id: 'cut', name: 'Cutter C', type: 'Cutter' }, { id: 'par', name: 'Partner D', type: 'Partner' }, { id: 'inv', name: 'Investor E', type: 'Investor' }],
-    stones: [], purchases: [], sales: [], void: [], cash: [], exp: [], pexp: [], chq: [], jobs: [], dn: [], cn: [], vch: [], leds: [], lgrp: []
+    stones: [], purchases: [], sales: [], void: [], cash: [], exp: [], pexp: [], chq: [], jobs: [], dn: [], cn: [], vch: [], leds: [], lgrp: [], lots: []
   };
-  const cb = (type, acct, desc, amt, date, ref) => { if (amt > 0) D.cash.push(Object.assign({ id: 'c' + D.cash.length, date, type, acct, desc, amt, ref }, A.stamp(D, type, desc, ref))); };
+  const cb = (type, acct, desc, amt, date, ref, x) => { if (amt > 0) D.cash.push(Object.assign({ id: 'c' + D.cash.length, date, type, acct, desc, amt, ref }, A.stamp(D, type, desc, ref), x || {})); };
   return { D, cb };
 }
 function scenario() {
@@ -93,3 +93,27 @@ t('party opening balance posts against capital and keeps the books balanced', ()
 t('overdraft bank account is a liability group', () => { const D5 = scenario(); D5.accts.push('HNB-OD'); D5.banks.push({ n: 'HNB-OD', kind: 'od' }); D5.open['HNB-OD'] = -50000; const J5 = A.build(D5); assert.strictEqual(J5.LM['a:HNB-OD'].group, 'od'); assert.strictEqual(A.finals(J5, '0000-01-01', '9999-12-31').diff, 0); });
 t('all engine checks pass or only warn on the intended suspense item', () => { const C = A.check(D, J); const bad = C.filter(x => x.st === 'bad'); assert.deepStrictEqual(bad.map(x => x.name), [], JSON.stringify(bad)); });
 console.log('\n' + n + ' accounting checks run');
+/* ---- lots with investors ---- */
+function lotWorld() {
+  const { D, cb } = world();
+  /* lot of two categories: 10 ct sapphire @ 20,000 = 200,000 and 5 ct ruby @ 30,000 = 150,000 -> 350,000 */
+  D.lots.push({ id: 'L1', no: 'LOT-0001', date: '2026-01-01', party: 'sup', cost: 350000, lines: [{ id: 'l1', type: 'Blue Sapphire', carats: 10, rate: 20000, amt: 200000 }, { id: 'l2', type: 'Ruby', carats: 5, rate: 30000, amt: 150000 }], fund: [{ id: 'f1', inv: 'inv', amt: 100000, pct: 100000 / 350000 * 100, mode: 'direct', date: '2026-01-01' }, { id: 'f2', inv: 'inv2', amt: 50000, pct: 50000 / 350000 * 100, mode: 'bank', acct: 'HNB-Current', date: '2026-01-01' }] });
+  D.parties.push({ id: 'inv2', name: 'Investor F', type: 'Investor' });
+  D.stones.push({ id: 'a', code: 'P1', type: 'Blue Sapphire', shape: 'Parcel', carats: 10, cost: 200000, price: 300000, status: 'In stock', lotId: 'L1', date: '2026-01-01' }, { id: 'b', code: 'P2', type: 'Ruby', shape: 'Parcel', carats: 5, cost: 150000, price: 200000, status: 'In stock', lotId: 'L1', date: '2026-01-01' });
+  D.purchases.push({ id: 'pa', no: 'PUR-1', lotId: 'L1', date: '2026-01-01', party: 'sup', stone: 'a', cost: 200000, paid: 0 }, { id: 'pb', no: 'PUR-2', lotId: 'L1', date: '2026-01-01', party: 'sup', stone: 'b', cost: 150000, paid: 0 });
+  /* investor F's 50,000 arrives in the bank; company pays supplier 250,000 from the bank (its own 200,000 + F's 50,000); investor E paid 100,000 directly */
+  cb('In', 'HNB-Current', 'Funding from Investor F for LOT-0001', 50000, '2026-01-01', 'inv2', { lot: 'L1', fund: true });
+  cb('Out', 'HNB-Current', 'LOT-0001 paid', 142857, '2026-01-01', 'pa'); cb('Out', 'HNB-Current', 'LOT-0001 paid', 107143, '2026-01-01', 'pb');
+  D.purchases[0].paid = 142857 + 57143; D.purchases[1].paid = 107143 + 42857; /* direct 100,000 split 57,143 / 42,857 */
+  /* sell the sapphire parcel for 320,000 cash */
+  D.stones[0].status = 'Sold'; D.sales.push({ id: 's1', no: 'INV-1', date: '2026-02-01', party: 'cus', items: [{ stone: 'a', price: 320000 }], disc: 0, paid: 320000 }); cb('In', 'HNB-Current', 'Payment on INV-1', 320000, '2026-02-01', 's1');
+  return D;
+}
+t('lot: investor direct funding reduces the supplier payable and credits the investor', () => { const D = lotWorld(), J = A.build(D), M = A.balances(J); assert.strictEqual(A.trial(J).diff, 0); assert.strictEqual(J.issues.length, 0); assert.strictEqual(Math.abs(M['p:sup'].bal), 0); assert.strictEqual(M['p:inv'].bal < 0, true); });
+t('lot: investor profit share is booked on sale by agreed %, capital stays owed', () => { const D = lotWorld(), J = A.build(D), M = A.balances(J); const profit = 320000 - 200000, pf = r2(100000 / 350000 * profit); assert.strictEqual(-M['p:inv'].bal, r2(100000 + pf)); assert.strictEqual(M.invprofit.bal, r2(pf + 50000 / 350000 * profit)); });
+t('lot report: per investor funded, released, profit, due now', () => { const D = lotWorld(), R = A.lotReport(D)[0]; assert.strictEqual(R.cost, 350000); assert.strictEqual(R.profit, 120000); const e1 = R.inv.find(x => x.party === 'inv'); assert.strictEqual(e1.funded, 100000); assert.strictEqual(e1.released, r2(100000 / 350000 * 200000)); assert.strictEqual(e1.profit, r2(100000 / 350000 * 120000)); assert.strictEqual(e1.due, r2(e1.released + e1.profit)); assert.strictEqual(R.coFunded, 200000); });
+t('lot: paying an investor tagged to the lot reduces what is due', () => { const D = lotWorld(), c = (type, acct, desc, amt, date, ref, x) => D.cash.push(Object.assign({ id: 'z' + D.cash.length, date, type, acct, desc, amt, ref }, A.stamp(D, type, desc, ref), x)); c('Out', 'HNB-Current', 'Paid Investor E', 40000, '2026-02-05', 'inv', { lot: 'L1' }); const R = A.lotReport(D)[0], e1 = R.inv.find(x => x.party === 'inv'); assert.strictEqual(e1.paid, 40000); assert.strictEqual(A.trial(A.build(D)).diff, 0); });
+t('lot: money an investor gave for the lot is not counted as paid back', () => { const D = lotWorld(), e2 = A.lotReport(D)[0].inv.find(x => x.party === 'inv2'); assert.strictEqual(e2.paid, 0); assert.ok(e2.due > 0); });
+t('lot: books check passes (cash, stock, creditors, lot cost)', () => { const D = lotWorld(), C = A.check(D, A.build(D)); assert.deepStrictEqual(C.filter(x => x.st === 'bad').map(x => x.name), []); });
+t('lot: a loss is shared too (investor profit share goes negative)', () => { const D = lotWorld(); D.sales[0].items[0].price = 150000; D.sales[0].paid = 150000; D.cash[D.cash.length - 1].amt = 150000; const J = A.build(D); assert.strictEqual(A.trial(J).diff, 0); assert.ok(A.lotReport(D)[0].inv[0].profit < 0); });
+console.log('\n' + n + ' accounting checks run (with lots)');
