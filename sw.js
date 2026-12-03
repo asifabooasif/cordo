@@ -1,11 +1,12 @@
 /* Gem ERP service worker.
    Makes the app open offline. VERSION and ASSETS are rewritten by tools/stamp-sw.js,
    so every change to a file gives a new cache and users get the update banner. */
-const VERSION = 'gem-erp-093c7439f9';
+const VERSION = 'gem-erp-6b1d109fa3';
 /* ASSETS:BEGIN */
 const ASSETS = [
   './',
   'css/base.css',
+  'css/books.css',
   'css/documents.css',
   'css/fonts.css',
   'css/nova.css',
@@ -22,6 +23,7 @@ const ASSETS = [
   'icons/maskable-512.png',
   'index.html',
   'js/core/access.js',
+  'js/core/acct.js',
   'js/core/audit.js',
   'js/core/boot.js',
   'js/core/calc.js',
@@ -49,11 +51,14 @@ const ASSETS = [
   'js/modules/audit.js',
   'js/modules/backup.js',
   'js/modules/bankrec.js',
+  'js/modules/banks.js',
+  'js/modules/books.js',
   'js/modules/cash.js',
   'js/modules/cashcount.js',
   'js/modules/cheques.js',
   'js/modules/closing.js',
   'js/modules/cloud.js',
+  'js/modules/coach.js',
   'js/modules/collections.js',
   'js/modules/command.js',
   'js/modules/company.js',
@@ -65,7 +70,9 @@ const ASSETS = [
   'js/modules/docs.js',
   'js/modules/expenses.js',
   'js/modules/exportdocs.js',
+  'js/modules/favs.js',
   'js/modules/financial.js',
+  'js/modules/finder.js',
   'js/modules/gems.js',
   'js/modules/guardian.js',
   'js/modules/guide.js',
@@ -76,6 +83,7 @@ const ASSETS = [
   'js/modules/live.js',
   'js/modules/lock.js',
   'js/modules/looks.js',
+  'js/modules/lots.js',
   'js/modules/memo.js',
   'js/modules/menu.js',
   'js/modules/parties.js',
@@ -83,6 +91,7 @@ const ASSETS = [
   'js/modules/paycal.js',
   'js/modules/people.js',
   'js/modules/period.js',
+  'js/modules/pick.js',
   'js/modules/pricing.js',
   'js/modules/profile.js',
   'js/modules/proof.js',
@@ -104,6 +113,7 @@ const ASSETS = [
   'js/modules/system.js',
   'js/modules/tasks.js',
   'js/modules/trends.js',
+  'js/modules/vouchers.js',
   'manifest.webmanifest'
 ];
 /* ASSETS:END */

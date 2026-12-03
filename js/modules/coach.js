@@ -16,7 +16,9 @@ const COACH_TIPS = {
   cheques: 'Income = cheques you received. Outgoing = cheques you issued. Money moves in the books only when a cheque is cleared.',
   recpay: 'Receivables: customers owe you. Payables: you owe suppliers. Use Receive or Pay to settle the oldest items first.',
   investors: 'Capital in credits the investor. Pay out debits them. Allocate profit credits their agreed share. Their balance is what you owe them.',
-  find: 'Type part of a name or phone number. Each result shows the balance from the ledger.'
+  find: 'Type part of a name or phone number. Each result shows the balance from the ledger.',
+  lots: 'A lot is one purchase of several categories. Open a lot to see its stones, who funded it, and what each investor is owed.',
+  lot: 'Capital is released to investors as cost is sold. Profit share is credited when a stone sells. Use Pay to settle what is due now.'
 };
 const COACH_REC = [
   ['Buy a stone on credit', 'Buy stone → choose supplier, enter cost, Paid now = 0.', ['Dr Stock-in-hand', 'Cr Supplier (Sundry Creditors)']],
@@ -25,6 +27,11 @@ const COACH_REC = [
   ['Customer pays the balance', 'Vouchers → Receipt (F6) → Received from: the customer.', ['Dr Bank or Cash', 'Cr Customer']],
   ['Pay rent or another expense', 'Expenses → + Company expense.', ['Dr Expense category', 'Cr Bank or Cash']],
   ['Freight or lab fee on one purchase', 'Expenses → Linked to purchases → + Expense on a purchase.', ['Dr Stock-in-hand (added to the stone’s cost)', 'Cr Bank or Cash']],
+  ['Buy a lot with investor money', 'Buy lot / single → Lot → add each category with carats and rate → Paid from your accounts → + Add investor with their amount and profit share %.', ['Dr Stock-in-hand (each category) · Cr Supplier', 'Dr Supplier · Cr Bank for your payment', 'Dr Supplier · Cr Investor for money they paid directly, or Dr Bank · Cr Investor for money they gave you']],
+  ['A stone from that lot sells', 'Sell it as usual in Sales.', ['Normal sale entries, plus Dr Investors’ profit share · Cr Investor for their % of the profit (a loss reduces what you owe them)']],
+  ['Pay an investor', 'Investors → Pay on the lot (due now = capital released + profit share − paid).', ['Dr Investor · Cr Bank or Cash']],
+  ['Take a post-dated cheque', 'Sales → New invoice → Cheques section (or Cheques → + Add cheque and tick the invoice).', ['Nothing is posted until the bank clears it. At clearing: Dr Bank · Cr Customer, and the invoice is settled']],
+  ['A cheque is returned', 'Cheques → Return → pick the reason and any bank charge.', ['Nothing to reverse (it never posted). Bank charge: Dr Bank charges · Cr Bank; optionally Dr Customer · Cr Bank charges']],
   ['Move cash to the bank', 'Vouchers → Contra (F4).', ['Dr Bank', 'Cr Cash']],
   ['Investor puts in money', 'Investors → Capital in.', ['Dr Bank', 'Cr Investor (capital)']],
   ['Write off a bad debt', 'Vouchers → Journal (F7): Dr Bad debts (create the ledger), Cr the customer.', ['Dr Bad debts', 'Cr Customer']],

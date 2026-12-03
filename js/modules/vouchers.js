@@ -29,7 +29,7 @@ const Vch = (function () {
     if (window.__ro) return toast('View-only access.');
     const Jx = B.J(), In = kind === 'In', acc = A.acList(D);
     const lstAll = opt(Jx, l => !l.acct && l.id !== 'susp'), d = $('#dlg'); d.className = '';
-    d.innerHTML = `<h3>${In ? 'Receipt voucher' : 'Payment voucher'}</h3><p class="m">${In ? 'Money coming in: debit the cash or bank account, credit the ledger it came from.' : 'Money going out: debit the ledger it was for, credit the cash or bank account.'}</p><div class="g"><label>Date<input id="vd" type="date" value="${pre.date || today()}"></label><label>${In ? 'Received into' : 'Paid from'}<select id="va">${acc.map(a => `<option ${a === pre.acct ? 'selected' : ''}>${e(a)}</option>`).join('')}</select></label><label>${In ? 'Received from (ledger)' : 'Paid to (ledger)'}<select id="vl"><option value="">Choose…</option>${grouped(Jx, lstAll, pre.led)}</select></label><label>Amount (Rs)<input id="vm" type="number" step="any" value="${pre.amt || ''}"></label><label>Reference (cheque no, slip no)<input id="vr" value=""></label><label>Narration<input id="vn" value="${e(pre.narr || '')}"></label></div><div id="vp" class="card" style="margin-top:10px"></div><div class="dlgbar"><button onclick="dlg.close()">Cancel</button><button class="b1" id="ok">Save voucher</button></div>`;
+    d.innerHTML = `<h3>${In ? 'Receipt voucher' : 'Payment voucher'}</h3><p class="m">${In ? 'Money coming in: debit the cash or bank account, credit the ledger it came from.' : 'Money going out: debit the ledger it was for, credit the cash or bank account.'}</p><div class="g"><label>Date<input id="vd" type="date" value="${pre.date || today()}"></label><label>${In ? 'Received into' : 'Paid from'}<select id="va">${acc.map(a => `<option ${a === pre.acct ? 'selected' : ''}>${e(a)}</option>`).join('')}</select></label><label>${In ? 'Received from (ledger)' : 'Paid to (ledger)'}<select id="vl"><option value="">Choose…</option>${grouped(Jx, lstAll, pre.led)}</select></label><label>Amount (Rs)<input id="vm" type="number" step="any" value="${pre.amt || ''}"></label><label>Reference (cheque no, slip no)<input id="vr" value=""></label><label>Narration<input id="vn" value="${e(pre.narr || '')}"></label><label>How<select id="vmode" class="nopick"><option value="">Cash / bank transfer now</option><option value="chq">By cheque (post-dated allowed)</option></select></label><label class="vck" style="display:none">Cheque no<input id="vcn"></label><label class="vck" style="display:none">Cheque bank<input id="vcb"></label><label class="vck" style="display:none">Cheque date<input id="vcd" type="date" value="${today()}"></label></div><div id="vp" class="card" style="margin-top:10px"></div><div class="dlgbar"><button onclick="dlg.close()">Cancel</button><button class="b1" id="ok">Save voucher</button></div>`;
     const g = id => $('#' + id), prev = () => {
       const lid = g('vl').value, amt = +g('vm').value || 0, a = g('va').value, L = Jx.LM[lid];
       let h = '';
@@ -50,16 +50,23 @@ const Vch = (function () {
       g('vp').innerHTML = h;
     };
     ['vl', 'vm', 'va'].forEach(i => { g(i).oninput = prev; g(i).onchange = prev; }); prev();
+    g('vmode').onchange = () => d.querySelectorAll('.vck').forEach(x => x.style.display = g('vmode').value ? '' : 'none');
     g('ok').onclick = () => {
       const lid = g('vl').value, amt = A.r2(+g('vm').value || 0), a = g('va').value, date = g('vd').value, L = Jx.LM[lid];
       if (!date) return alert('Choose a date.'); if (!lid) return alert('Choose the ledger.'); if (!(amt > 0)) return alert('Enter an amount above zero.');
       if (locked(date)) return alert('Books are locked up to ' + D.lock + '. Use a later date.');
       if (!In && !chk(a, amt)) return;
       const desc = (g('vn').value.trim() || (In ? 'Receipt from ' : 'Payment to ') + L.name) + (g('vr').value.trim() ? ' [' + g('vr').value.trim() + ']' : '');
+      if (g('vmode').value) {
+        if (!L.party) return alert('Cheques are recorded against a customer, supplier or other party. Choose a party ledger.');
+        if (!g('vcn').value.trim()) return alert('Enter the cheque number.');
+        const L1 = [{ no: g('vcn').value.trim(), bank: g('vcb').value.trim(), amt, date: g('vcd').value || date }], bad = chqRowsBad(L1, L.party, In ? 'Received' : 'Issued'); if (bad) return alert(bad);
+        chqCreate(L1, L.party, In ? 'Received' : 'Issued', a, []); save(); d.close(); go(); return toast('Cheque ' + L1[0].no + ' recorded. It posts when you clear it in Cheques.');
+      }
       let vno;
       const pt = L.party ? D.parties.find(p => p.id === L.party) : null;
       if (pt && ((In && pt.type === 'Customer') || (!In && (pt.type === 'Supplier' || pt.type === 'Cutter')))) vno = settle(In ? 'In' : 'Out', pt.id, amt, a, date, desc);
-      else if (pt) { vno = GemAcct.stamp(D, kind, desc).vno; cb(kind, a, desc, amt, date, pt.id, { vno, manual: true }); }
+      else if (pt) { vno = GemAcct.stamp(D, kind, desc).vno; cb(kind, a, desc, amt, date, pt.id, { vno, manual: true, lot: pre.lot }); }
       else { vno = GemAcct.stamp(D, kind, desc).vno; cb(kind, a, desc, amt, date, '', { vno, manual: true, led: lid }); }
       log((In ? 'Receipt ' : 'Payment ') + vno + ' ' + rs(amt) + ' ' + L.name); save(); d.close(); go(); toast((In ? 'Receipt ' : 'Payment ') + vno + ' saved.');
     };

@@ -50,7 +50,7 @@
   const SYS = [
     ['cap', "Owner's Capital Account", 'cap'], ['stock', 'Stock-in-hand (gems)', 'stk'], ['sales', 'Sales', 'sal'], ['salesret', 'Sales returns', 'sal'],
     ['cogs', 'Cost of stones sold', 'cogs'], ['discall', 'Discount allowed', 'iexp'], ['landedwo', 'Landed cost written off', 'iexp'],
-    ['pshare', "Partners' profit share", 'iexp'], ['pcap', "Partners' capital share settled", 'cap'], ['invdist', 'Profit distributed to investors', 'cap'],
+    ['pshare', "Partners' profit share", 'iexp'], ['invprofit', "Investors' profit share (lots)", 'iexp'], ['pcap', "Partners' capital share settled", 'cap'], ['invdist', 'Profit distributed to investors', 'cap'],
     ['cashdiff', 'Cash short and excess', 'iexp'], ['susp', 'Suspense Account', 'sus']
   ];
 
@@ -172,6 +172,23 @@
         id: 'ps:' + s.id + ':' + pid, date: s.date, type: 'Journal', no: 'PS-' + s.no, narr: 'Partner share on ' + s.no, src: { k: 'sale', id: s.id }, party: pid,
         lines: [{ l: 'pshare', dr: pp[pid].pf }, { l: 'pcap', dr: pp[pid].cap }, { l: pl(pid), cr: pp[pid].ent }]
       }));
+    });
+
+    /* lots: an investor who paid the supplier directly for part of a lot. The supplier is owed less, the investor is owed that capital. */
+    const lotMap = {}; (D.lots || []).forEach(l => lotMap[l.id] = l);
+    (D.lots || []).forEach(l => (l.fund || []).forEach(f => {
+      if (f.mode !== 'direct' || !(f.amt > 0) || !parties[f.inv]) return;
+      add({ id: 'lf:' + f.id, date: f.date || l.date, type: 'Journal', no: 'LF-' + l.no, narr: (parties[f.inv].name) + ' paid the supplier directly for ' + l.no, src: { k: 'lot', id: l.id }, party: f.inv, lines: [{ l: pl(l.party), dr: f.amt }, { l: pl(f.inv), cr: f.amt }] });
+    }));
+    /* investors in a lot share each sale's profit (or loss) by their agreed %, their capital stays owed until paid back */
+    (D.sales || []).forEach(s => {
+      const tot = sum(s.items, i => i.price) || 0, inv = {};
+      s.items.forEach(i => {
+        const z = S(i.stone), lot = z && z.lotId ? lotMap[z.lotId] : null; if (!lot) return;
+        const net = i.price - (tot ? (s.disc || 0) * i.price / tot : 0), pf = net - (z.cost || 0);
+        (lot.fund || []).forEach(f => { if (f.inv && f.inv !== 'co' && parties[f.inv]) inv[f.inv] = (inv[f.inv] || 0) + (f.pct || 0) / 100 * pf; });
+      });
+      Object.keys(inv).forEach(pid => { const v = r2(inv[pid]); if (!v) return; add({ id: 'li:' + s.id + ':' + pid, date: s.date, type: 'Journal', no: 'IP-' + s.no, narr: 'Investor profit share on ' + s.no, src: { k: 'sale', id: s.id }, party: pid, lines: v > 0 ? [{ l: 'invprofit', dr: v }, { l: pl(pid), cr: v }] : [{ l: pl(pid), dr: -v }, { l: 'invprofit', cr: -v }] }); });
     });
 
     /* credit notes */
@@ -348,9 +365,32 @@
     add('Stock-in-hand ledger = cost of stones you own', phys, (M.stock || { bal: 0 }).bal, { warn: true, hint: 'If you edit a stone’s cost after it was bought or sold, the stock list and the ledger will differ by that amount.' });
     const sus = (M.susp || { bal: 0 }).bal;
     add('Suspense Account is clear', 0, sus, { warn: true, hint: 'Cash-book lines without a known other side go here. Open the Suspense ledger and give each line its proper ledger.', items: (J.vouchers.filter(v => v.lines.some(x => x.l === 'susp')).slice(0, 15).map(v => (v.date || '') + ' ' + v.type + ' ' + (v.no || '') + ' ' + (v.narr || '')) ) });
+    const lotBad = [];
+    (D.lots || []).forEach(l => { const pc = sum((D.purchases || []).filter(p => p.lotId === l.id), p => (p.orig != null ? p.orig : p.cost)); if (Math.abs(pc - (l.cost || 0)) > tol) lotBad.push(l.no + ': lot cost ' + r2(l.cost) + ', purchases ' + r2(pc)); const f = sum(l.fund || [], x => x.pct || 0); if (f > 100.01) lotBad.push(l.no + ': investor profit shares add to ' + f + '%'); });
+    R.push({ name: 'Lots: lot cost = its purchases, investor profit shares within 100%', exp: 0, act: lotBad.length, d: lotBad.length, st: lotBad.length ? 'bad' : 'ok', items: lotBad, hint: '', money: false });
     const gone = J.ledgers.filter(l => l.gone && Math.abs((M[l.id] || { bal: 0 }).bal) >= .5).map(l => l.name + ' has a balance but the party was deleted');
     R.push({ name: 'No balances on deleted parties or missing ledgers', exp: 0, act: gone.length, d: gone.length, st: gone.length ? 'warn' : 'ok', items: gone, hint: '', money: false });
     return R;
+  }
+
+
+  /* lot by lot: cost, what is sold, profit, and what each investor funded, earned, was released and is owed now */
+  function lotReport(D) {
+    const S = id => (D.stones || []).find(x => x.id === id) || {};
+    return (D.lots || []).map(l => {
+      const st = (D.stones || []).filter(z => z.lotId === l.id), ids = new Set(st.map(z => z.id));
+      const cost = l.cost != null ? l.cost : sum(l.lines || [], x => x.amt);
+      let rev = 0, sc = 0, n = 0;
+      (D.sales || []).forEach(s => { const tot = sum(s.items, i => i.price) || 0; s.items.forEach(i => { if (!ids.has(i.stone)) return; const z = S(i.stone), net = i.price - (tot ? (s.disc || 0) * i.price / tot : 0); rev += net; sc += z.cost || 0; n++; }); });
+      const own = ['In stock', 'Memo', 'Cutting'], stock = sum(st.filter(z => own.includes(z.status)), z => z.cost || 0), profit = r2(rev - sc);
+      const inv = (l.fund || []).filter(f => f.inv && f.inv !== 'co').map(f => {
+        const rel = cost > 0 ? Math.min(f.amt, f.amt / cost * sc) : 0, pf = (f.pct || 0) / 100 * profit;
+        const paid = sum((D.cash || []).filter(c => c.lot === l.id && c.ref === f.inv && !c.fund), c => c.type === 'Out' ? c.amt : -c.amt);
+        return { f, party: f.inv, funded: f.amt, pct: f.pct || 0, released: r2(rel), profit: r2(pf), paid: r2(paid), due: r2(rel + pf - paid), owed: r2(f.amt + pf - paid) };
+      });
+      const invAmt = sum(inv, x => x.funded), invPct = sum(inv, x => x.pct);
+      return { lot: l, cost: r2(cost), stones: st.length, sold: n, revenue: r2(rev), soldCost: r2(sc), stock: r2(stock), profit, invFunded: r2(invAmt), coFunded: r2(cost - invAmt), coPct: r2(100 - invPct), coProfit: r2(profit * (100 - invPct) / 100), inv };
+    });
   }
 
   /* validates a hand-typed journal. Returns '' when fine, otherwise the reason. */
@@ -366,6 +406,6 @@
     return '';
   }
 
-  g.GemAcct = { GROUPS, DEF_EXP, DEF_INC, build, book, balances, trial, finals, check, validJournal, stamp, migrate, nextNo, ledgers, allGroups, groupBal, descendants, acList, expCats, incCats, isDebitNature, r2, saleTotal, acctGroup, partyGroup };
+  g.GemAcct = { lotReport, GROUPS, DEF_EXP, DEF_INC, build, book, balances, trial, finals, check, validJournal, stamp, migrate, nextNo, ledgers, allGroups, groupBal, descendants, acList, expCats, incCats, isDebitNature, r2, saleTotal, acctGroup, partyGroup };
   if (typeof module !== 'undefined') module.exports = g.GemAcct;
 })(typeof window !== 'undefined' ? window : globalThis);

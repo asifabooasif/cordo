@@ -21,7 +21,7 @@ if(Math.abs(unexp)>tol)R[R.length-1].items=custItems;
 /* 4 suppliers and cutters */
 const pRefs=new Map();pur.forEach(x=>{pRefs.set(x.id,1);if(x.stone)pRefs.set(x.stone,1)});jobs.forEach(x=>pRefs.set(x.id,1));
 const netP=sum(cash.filter(c=>pRefs.has(c.ref)),c=>c.type=='Out'?c.amt:-c.amt),chI=sum(chqs.filter(c=>c.type=='Issued'&&c.status=='Cleared'),c=>c.amt),paidP=sum(pur,x=>x.paid||0)+sum(jobs,x=>x.paid||0);
-chk('Suppliers and cutters: total paid = payments in the Cash Book + cleared issued cheques',paidP,netP+chI,[],{hint:'Payments are net of supplier refunds.'});
+chk('Suppliers and cutters: total paid = payments in the Cash Book + cleared issued cheques',paidP,netP+chI+(D.lots||[]).reduce((a,l)=>a+(l.fund||[]).filter(f=>f.mode=='direct').reduce((x,f)=>x+f.amt,0),0),[],{hint:'Payments are net of supplier refunds.'});
 /* 5 expenses */
 const expBad=[];exps.forEach(x=>{const n=sum(cash.filter(c=>c.ref==x.id&&c.type=='Out'),c=>c.amt);if(Math.abs(n-x.amt)>tol)expBad.push(x.date+' '+(x.cat||'')+' '+(x.desc||'')+': expense '+rs0(x.amt)+', Cash Book '+rs0(n))});
 chk('Expenses: every expense has a Cash Book payment for the same amount',sum(exps,x=>x.amt),sum(exps,x=>sum(cash.filter(c=>c.ref==x.id&&c.type=='Out'),c=>c.amt)),expBad);
