@@ -5,7 +5,7 @@
 const ROLES={owner:'Owner',manager:'Manager',staff:'Sales staff',accountant:'Accountant (view only)'};
 (function(){
 const BLOCK={
-  staff:['finrep','proof','check','purchases','expenses','cheques','collections','paycal','cash','daily','period','reports','trends','closing','suppliers','customers','insights','partners','backup','log','team','analytics','yield','jobs','system','audit','import','cashcount','bankrec','salesteam','insurance','recurring','guardian'],
+  staff:['finrep','proof','check','purchases','expenses','cheques','collections','paycal','cash','daily','period','reports','trends','closing','suppliers','customers','insights','partners','backup','log','team','analytics','yield','jobs','system','audit','import','cashcount','bankrec','salesteam','insurance','recurring','guardian','vouchers','daybook','ledgers','ledger','coa','tbal','finals','acproof','banks','investors','recpay'],
   manager:['team'],
   accountant:['import','team']
 };
@@ -26,7 +26,7 @@ const pgEl=document.getElementById('pg');if(pgEl)new MutationObserver(()=>mask(p
 const dlg=document.getElementById('dlg');if(dlg)new MutationObserver(()=>mask(dlg)).observe(dlg,{childList:true});
 /* Functions that only some roles may run. */
 function guard(name,roles){const f=window[name];if(typeof f!=='function')return;window[name]=function(...a){if(!roles.includes(role()))return deny();return f.apply(this,a)}}
-['buyForm','expForm','jobForm','jobDone','minForm','minBuy','partnerForm','minRet'].forEach(n=>guard(n,['owner','manager']));
+['buyForm','expForm','pexpForm','bankForm','supForm','invForm','jobForm','jobDone','minForm','minBuy','partnerForm','minRet'].forEach(n=>guard(n,['owner','manager']));
 /* Cancel invoice and customer return: owner and manager act directly; sales staff send a request for approval. */
 function guardAppr(name){const f=window[name];if(typeof f!=='function')return;window.__approvalActions=window.__approvalActions||{};window.__approvalActions[name]=f;
   window[name]=function(id){const r=role();if(r==='owner'||r==='manager')return f.apply(this,arguments);if(r==='staff')return window.apprAsk(name,id);return deny()}}

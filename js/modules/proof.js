@@ -31,7 +31,7 @@ const sb=[];stones.forEach(z=>{if(z.status=='Sold'&&!onSale[z.id])sb.push(z.code
 sales.forEach(x=>x.items.forEach(i=>{if(!stones.find(z=>z.id==i.stone))sb.push(x.no+' lists a stone that does not exist')}));
 chk('Stock and invoices agree (sold stones are on exactly one invoice, invoice stones are marked Sold)',0,sb.length+dup.length,sb.concat(dup),{money:false});
 /* 7 stock cost vs purchase */
-const cb2=[];pur.forEach(x=>{const z=S(x.stone);if(!z.id||z.shape=='Parcel'||z.lot||jobs.some(j=>j.stone==z.id||j.rough==z.id))return;const pc=x.orig??x.cost;if(['In stock','Memo','Sold'].includes(z.status)&&Math.abs((z.cost||0)-pc)>tol)cb2.push(z.code+': stone cost '+rs0(z.cost)+', purchase cost '+rs0(pc))});
+const cb2=[];pur.forEach(x=>{const z=S(x.stone);if(!z.id||z.shape=='Parcel'||z.lot||jobs.some(j=>j.stone==z.id||j.rough==z.id))return;const pc=(x.orig??x.cost)+(x.landed||0);if(['In stock','Memo','Sold'].includes(z.status)&&Math.abs((z.cost||0)-pc)>tol)cb2.push(z.code+': stone cost '+rs0(z.cost)+', purchase cost '+rs0(pc))});
 chk('Stock cost = purchase cost for bought stones (cut stones and parcels excluded)',0,cb2.length,cb2,{money:false,warn:true,hint:'If you edit a stone\'s cost after buying, stock value and what you owe the supplier no longer agree.'});
 /* 8 invoice arithmetic */
 const ab=[];sales.forEach(x=>{const g=sum(x.items,i=>i.price),t=saleTotal(x);if(t<-tol)ab.push(x.no+' total is negative');if((x.paid||0)<-tol)ab.push(x.no+' has negative paid');if((x.paid||0)>t+tol)ab.push(x.no+' received '+rs0(x.paid)+' of '+rs0(t));if((x.disc||0)>g+tol)ab.push(x.no+' discount above the stones total');x.items.forEach(i=>{if(!(i.price>0))ab.push(x.no+' has a stone with no price')})});
@@ -42,7 +42,7 @@ const nb=[],dupNo=(l,f,lab)=>{const m={};l.forEach(x=>{const k=f(x);if(k)m[k]=(m
 dupNo(sales,x=>x.no,'Invoice');dupNo(D.cn||[],x=>x.no,'Credit note');dupNo(D.dn||[],x=>x.no,'Debit note');dupNo(stones,x=>x.code,'Stone code');
 chk('Document numbers are unique (invoices, credit notes, debit notes, stone codes)',0,nb.length,nb,{money:false});
 /* 10 orphan cash lines */
-const ok=new Set([...sales,...(D.void||[]),...pur,...jobs,...exps,...stones,...(D.parties||[]),...chqs].map(x=>x.id)),orph=cash.filter(c=>!c.manual&&!xf(c)&&c.ref&&!ok.has(c.ref)).map(c=>c.date+' '+c.desc+' '+rs0(c.amt)+' ('+c.acct+')');
+const ok=new Set([...sales,...(D.void||[]),...pur,...jobs,...exps,...(D.pexp||[]),...stones,...(D.parties||[]),...chqs].map(x=>x.id)),orph=cash.filter(c=>!c.manual&&!xf(c)&&c.ref&&!ok.has(c.ref)).map(c=>c.date+' '+c.desc+' '+rs0(c.amt)+' ('+c.acct+')');
 chk('Cash Book: every system line points to an existing document',0,orph.length,orph,{money:false,warn:true,hint:'Usually a document that was deleted after its payment was posted.'});
 /* 11 decimals */
 const dec=[];const fr=v=>Math.abs(v-Math.round(v))>.005;cash.forEach(c=>{if(fr(c.amt))dec.push('Cash Book '+c.date+' '+c.desc+' '+c.amt)});sales.forEach(x=>{if(fr(saleTotal(x))||fr(x.paid||0))dec.push(x.no+' has fractions of a rupee')});

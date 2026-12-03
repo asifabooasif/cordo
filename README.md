@@ -3,6 +3,18 @@
 Stock, purchases, sales, memo, cutting jobs, cash book, reports and now cloud sync for a gem business.
 Runs in the browser, works offline, installs on a phone. No build step.
 
+## Version 4.0: real double-entry accounting
+
+New files: `js/core/acct.js` (the engine), `js/modules/{books,vouchers,banks,finder,favs,coach}.js`, `css/books.css`, `tools/test-acct.js`.
+Changed: `index.html`, `router.js`, `menu.js`, `access.js`, `data.js` (voucher numbers), `store.js`, `expenses.js`, `cash.js`, `cheques.js`, `parties.js`, `proof.js`, `financial.js`, `stock.js`, `memo.js`, `icons.js`.
+
+- **Double entry**: every event is a voucher with debits equal to credits (invoice, purchase, receipt, payment, contra, expense, credit/debit note, cutting fee, partner share, opening balance, journal). Vouchers are rebuilt from your records, so ledgers cannot drift from documents. A voucher that fails to balance is moved to Suspense and reported.
+- **Accounts menu**: Vouchers (F4 Contra, F5 Payment, F6 Receipt, F7 Journal, F8 Sale, F9 Purchase), Day Book, All Ledgers, Ledger (every transaction, running balance, Excel/print), Chart of Accounts (create groups, ledgers, expense/income categories), Trial Balance, Final Accounts (P&L + Balance Sheet, April-March financial year), Books Check.
+- **Business-note items**: Add supplier/customer (with opening balance), Create bank account (bank, branch, number, type, overdraft), Find Customer, Receivables & Payables, Cheques split into Income and Outgoing, Investors, Sales & On Approval tabs, Expenses split into Company and Linked-to-purchase (added to stone cost).
+- **Favourites** is the first tab and the page the app opens on; add, remove and reorder tabs.
+- **Accounting Coach**: set-up checklist that reads your data, "how do I record..." recipes showing the debit and credit, glossary, and a note at the top of each main page.
+- Run `npm run check` (syntax, app tests, 26 accounting tests).
+
 ## Version 3.0
 
 New files: `css/fonts.css`, `css/nova.css`, `css/screens.css`, `css/print.css`, the `fonts/` folder, `js/core/icons.js`, `illus.js`, `viz.js`, `guard.js`, and `js/modules/guardian.js`, `command.js`, `menu.js`.

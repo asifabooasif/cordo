@@ -6,15 +6,16 @@ const Menu=(function(){
 const LS=(k,d)=>{try{const v=JSON.parse(localStorage.getItem(k));return v==null?d:v}catch(x){return d}},SV=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(x){}};
 NAV.push(['guardian','Guardian']);
 const GROUPS=[
- {id:'home',n:'Home',d:'Your day at a glance',ic:'home',p:['dashboard','alerts','tasks','approvals']},
+ {id:'home',n:'Home',d:'Your day at a glance',ic:'home',p:['favs','dashboard','alerts','tasks','approvals']},
  {id:'inventory',n:'Inventory',d:'Stones, places, prices and certificates',ic:'gem',p:['stock','custody','pricing','certs','catalogue','stocktake','ageing','jobs','yield','memo']},
  {id:'trade',n:'Trade',d:'Buying, selling and customer requests',ic:'receipt',p:['purchases','sales','quotes','wants','reminders']},
  {id:'money',n:'Money',d:'Cash, banks, cheques and payments',ic:'wallet',p:['cash','cashcount','bankrec','recurring','cheques','collections','paycal','expenses']},
+ {id:'books',n:'Accounts',d:'Vouchers, ledgers, banks and final accounts',ic:'calc',p:['vouchers','daybook','ledgers','ledger','coa','tbal','finals','acproof','banks','investors','find','recpay','coach']},
  {id:'insights',n:'Insights',d:'Reports, analytics and closing the books',ic:'bars',p:['analytics','salesteam','insights','trends','finrep','proof','daily','period','reports','suppliers','customers','insurance','closing']},
  {id:'people',n:'People',d:'Customers, suppliers, partners and files',ic:'users',p:['profile','parties','partners','docs']},
  {id:'system',n:'System',d:'Safety, backup, team and settings',ic:'shield',p:['guardian','check','quality','backup','import','team','system','audit','log','guide']}
 ];
-const PD={dashboard:'Command Center with live numbers',alerts:'Everything that needs attention today',tasks:'Follow-ups for you and the team',approvals:'Requests waiting for a manager',
+const PD={favs:'Your own list of quick tabs',vouchers:'Payment, Receipt, Contra and Journal entries',daybook:'Every voucher by date',ledgers:'All ledgers with balances',ledger:'Every transaction on one ledger',coa:'Groups, ledgers and categories',tbal:'Debits equal credits',finals:'Profit and loss, balance sheet',acproof:'Proves the double-entry books agree',banks:'Create and manage bank accounts',investors:'Capital in, paid out, profit share',find:'Search customers and suppliers',recpay:'Who owes you and who you owe',salesapp:'Invoices and stones on approval',coach:'Set-up checklist and how-to guidance',dashboard:'Command Center with live numbers',alerts:'Everything that needs attention today',tasks:'Follow-ups for you and the team',approvals:'Requests waiting for a manager',
  stock:'Every stone with photos, prices and status',custody:'Where each stone is right now',pricing:'Market price check from your own sales',certs:'Lab reports and missing certificates',catalogue:'Customer catalogue to print or share',stocktake:'Count stock and scan barcodes',ageing:'Stones that have waited longest',jobs:'Rough stones out with cutters',yield:'Weight kept after cutting',memo:'Stones out on approval and memo in',
  purchases:'Buy stones and pay suppliers',sales:'Invoices, payments and returns',quotes:'Quotations and automatic follow-ups',wants:'What customers are looking for',reminders:'Overdue payments and WhatsApp reminders',
  cash:'Every rupee in and out',cashcount:'Count the till and match the book',bankrec:'Match the bank statement',recurring:'Rent, salaries and subscriptions',cheques:'Cheques received and issued',collections:'Money customers owe you',paycal:'What you owe and when',expenses:'Business spending by type',
@@ -24,7 +25,7 @@ const PD={dashboard:'Command Center with live numbers',alerts:'Everything that n
 const LAB=()=>Object.fromEntries(NAV);
 const ok=k=>typeof pages[k]=='function'&&(typeof pageOK!='function'||pageOK(k));
 const gOf=k=>GROUPS.find(g=>g.p.includes(k)||('hub-'+g.id)===k);
-let open=LS('gem_menu3',{}),fav=LS('gem_fav',[]),rec=LS('gem_recent',[]),q='',cur='dashboard';
+let open=LS('gem_menu3',{}),fav=LS('gem_fav',[]),rec=LS('gem_recent',[]),q='',cur='favs';
 const root=document.documentElement;
 /* ---- appearance settings ---- */
 const dens=()=>LS('gem_density','comfortable'),mot=()=>LS('gem_motion','on');
@@ -41,7 +42,7 @@ function navHtml3(k){
   const B=badges(),L=LAB(),ql=q.trim().toLowerCase(),match=x=>!ql||(L[x]+' '+(PD[x]||'')).toLowerCase().includes(ql);
   const bd=x=>B[x]?`<em class="bdg3 ${x==='alerts'?'r':''}">${B[x]}</em>`:'',
     it=x=>`<button class="mi ${x==k?'on':''}" onclick="location.hash='${x}'" title="${e(PD[x]||'')}">${ic(x,17)}<span>${L[x]}</span>${bd(x)}<i class="pn ${fav.includes(x)?'on':''}" onclick="event.stopPropagation();Menu.pin('${x}')" title="Pin to top">${ic('pin',13)}</i></button>`;
-  let h='';
+  let h=`<div class="mg open pinned"><div class="mgl"><div><button class="mi ${k==='favs'?'on':''}" onclick="location.hash='favs'">${ic('star',17)}<span><b>★ Favourites</b></span></button></div></div></div>`;
   const pins=fav.filter(x=>ok(x)&&match(x));if(pins.length)h+=`<div class="mg open pinned"><div class="mgl"><div><div class="mt">Pinned</div>${pins.map(it).join('')}</div></div></div>`;
   GROUPS.forEach(g=>{const ps=g.p.filter(x=>ok(x)&&match(x));if(!ps.length)return;const o=ql?true:open[g.id]===true||(open[g.id]===undefined&&(g.p.includes(k)||('hub-'+g.id)===k)),tot=g.p.reduce((a,x)=>a+(B[x]||0),0);
     h+=`<div class="mg ${o?'open':''}" data-g="${g.id}"><button class="mgh" onclick="Menu.tog('${g.id}',event)" title="${g.n}" aria-expanded="${o}">${ic(g.ic,19)}<span>${g.n}</span>${tot&&!o?`<em class="bdg3">${tot}</em>`:''}<i class="cv">${ic('down2',14)}</i></button><div class="mgl"><div><button class="mi ${'hub-'+g.id==k?'on':''}" onclick="location.hash='hub-${g.id}'">${ic('grid',17)}<span>Overview</span></button>${ps.map(it).join('')}</div></div></div>`});
@@ -58,7 +59,8 @@ const pageAllowed=g=>g.p.filter(ok);
 const api={
  tog(id,ev){if(document.body.classList.contains('rail')&&innerWidth>800){const g=GROUPS.find(x=>x.id===id),a=ev.currentTarget;DD.show(a,`<div class="ddh">${ic(g.ic,18)}<b>${g.n}</b></div><button class="ddi" onclick="DD.close();location.hash='hub-${id}'">${ic('grid',18)}<span><b>Overview</b><small>${g.d}</small></span></button>${pageAllowed(g).map(x=>item(x)).join('')}`,{side:'right',cls:'fly'});return}
   const o=open[id]===true||(open[id]===undefined&&(()=>{const g=GROUPS.find(x=>x.id===id);return g.p.includes(cur)||('hub-'+id)===cur})());open[id]=!o;SV('gem_menu3',open);const el=document.querySelector('.mg[data-g="'+id+'"]');if(el){el.classList.toggle('open',!o);const b=el.querySelector('.mgh');if(b)b.setAttribute('aria-expanded',String(!o))}},
- pin(k){fav=fav.includes(k)?fav.filter(x=>x!==k):[k].concat(fav).slice(0,8);SV('gem_fav',fav);paintNav();renderTop(cur)},
+ pin(k){fav=fav.includes(k)?fav.filter(x=>x!==k):[k].concat(fav).slice(0,24);SV('gem_fav',fav);paintNav();renderTop(cur);if(cur==='favs')go()},
+ favSet(l){fav=l;paintNav()},pd:k=>PD[k],groups:()=>GROUPS.map(g=>({n:g.n,p:g.p})),
  filter(v){q=v||'';paintNav()},
  rail(){const on=!document.body.classList.contains('rail');SV('gem_rail',on);document.body.classList.toggle('rail',on);DD.close()},
  ddGroups(a){DD.show(a,GROUPS.map(g=>`<button class="ddi ${gOf(cur)===g?'on':''}" onclick="DD.close();location.hash='hub-${g.id}'">${ic(g.ic,18)}<span><b>${g.n}</b><small>${g.d}</small></span></button>`).join(''),{cls:'wide'})},
@@ -123,12 +125,12 @@ document.addEventListener('keydown',ev=>{
 },true);
 /* ---- after every page draw ---- */
 function after(){
-  cur=location.hash.slice(1)||'dashboard';if(!pages[cur]||!ok(cur))cur='dashboard';
+  cur=location.hash.slice(1)||'favs';if(!pages[cur]||!ok(cur))cur='favs';
   if(!/^hub-/.test(cur)&&cur!=='dashboard'){rec=[cur].concat(rec.filter(x=>x!==cur)).slice(0,6);SV('gem_recent',rec)}
   const br=document.querySelector('.brand');if(br)br.innerHTML=Illus.brandMark(26)+`<span class="bnm"><b>${e((D.co&&D.co.name)||'Gem ERP')}</b><small>Version ${typeof APP_VERSION!='undefined'?APP_VERSION:'3'}</small></span>`;
   paintNav();renderTop(cur);
   const lv=document.getElementById('live'),top=document.getElementById('top');if(lv&&top&&lv.parentNode!==top){const sl=document.getElementById('tuser');top.insertBefore(lv,sl)}
-  document.title=(cur==='dashboard'?'Command Center':/^hub-/.test(cur)?(gOf(cur)||{}).n:(LAB()[cur]||'Gem ERP'))+' · '+((D.co&&D.co.name)||'Gem ERP');
+  document.title=(cur==='dashboard'?'Command Center':cur==='favs'?'Favourites':/^hub-/.test(cur)?(gOf(cur)||{}).n:(LAB()[cur]||'Gem ERP'))+' · '+((D.co&&D.co.name)||'Gem ERP');
   Viz.play(document.getElementById('pg'));
 }
 const _go=window.go;window.go=function(){const r=_go.apply(this,arguments);try{after()}catch(x){if(typeof logErr=='function')logErr('Menu: '+x.message)}return r};

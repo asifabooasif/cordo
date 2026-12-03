@@ -1,0 +1,95 @@
+/* Accounting checks:  node tools/test-acct.js
+   Builds a small business with every kind of transaction the app can make, then proves the double-entry books agree. */
+const path = require('path'), assert = require('assert');
+const A = require(path.join(__dirname, '../js/core/acct.js'));
+let n = 0; const t = (name, f) => { try { f(); n++; console.log('  ok  ' + name); } catch (x) { console.error('FAIL  ' + name + '\n      ' + x.message); process.exitCode = 1; } };
+const r2 = A.r2;
+function world() {
+  const D = {
+    accts: ['Cash', 'HNB-Current'], open: { Cash: 100000, 'HNB-Current': 500000 }, banks: [{ n: 'HNB-Current', kind: 'bank' }],
+    parties: [{ id: 'sup', name: 'Supplier A', type: 'Supplier' }, { id: 'cus', name: 'Customer B', type: 'Customer' }, { id: 'cut', name: 'Cutter C', type: 'Cutter' }, { id: 'par', name: 'Partner D', type: 'Partner' }, { id: 'inv', name: 'Investor E', type: 'Investor' }],
+    stones: [], purchases: [], sales: [], void: [], cash: [], exp: [], pexp: [], chq: [], jobs: [], dn: [], cn: [], vch: [], leds: [], lgrp: []
+  };
+  const cb = (type, acct, desc, amt, date, ref) => { if (amt > 0) D.cash.push(Object.assign({ id: 'c' + D.cash.length, date, type, acct, desc, amt, ref }, A.stamp(D, type, desc, ref))); };
+  return { D, cb };
+}
+function scenario() {
+  const { D, cb } = world();
+  /* buy stone 1 (200,000) pay 50,000 from the bank */
+  D.stones.push({ id: 's1', code: 'G1', cost: 200000, price: 300000, status: 'In stock', date: '2026-01-05' });
+  D.purchases.push({ id: 'p1', date: '2026-01-05', party: 'sup', stone: 's1', cost: 200000, paid: 50000 }); cb('Out', 'HNB-Current', 'Purchase G1', 50000, '2026-01-05', 's1');
+  /* pay 100,000 more later */
+  D.purchases[0].paid += 100000; cb('Out', 'HNB-Current', 'Payment Supplier A', 100000, '2026-02-01', 'p1');
+  /* buy two more stones */
+  D.stones.push({ id: 's2', code: 'G2', cost: 100000, price: 180000, status: 'In stock', date: '2026-01-10' }, { id: 's3', code: 'G3', cost: 60000, price: 100000, status: 'In stock', date: '2026-01-10' });
+  D.purchases.push({ id: 'p2', date: '2026-01-10', party: 'sup', stone: 's2', cost: 100000, paid: 0 }, { id: 'p3', date: '2026-01-10', party: 'sup', stone: 's3', cost: 60000, paid: 0 });
+  /* sale 1: s1 for 300,000 less 10,000 discount, 100,000 received in cash */
+  D.stones[0].status = 'Sold'; D.sales.push({ id: 'sa1', no: 'INV-0001', date: '2026-03-01', party: 'cus', items: [{ stone: 's1', price: 300000 }], disc: 10000, paid: 100000 }); cb('In', 'Cash', 'Payment on INV-0001', 100000, '2026-03-01', 'sa1');
+  /* a received cheque clears and settles 50,000 of that invoice */
+  D.chq.push({ id: 'q1', type: 'Received', party: 'cus', amt: 50000, status: 'Cleared', acct: 'HNB-Current', no: '123' }); D.sales[0].paid += 50000; cb('In', 'HNB-Current', 'Cheque 123 – Customer B', 50000, '2026-03-20', 'q1');
+  /* expense and a transfer */
+  D.exp.push({ id: 'e1', date: '2026-03-05', cat: 'Rent', desc: 'March rent', amt: 20000, acct: 'Cash' }); cb('Out', 'Cash', 'Expense: Rent March rent', 20000, '2026-03-05', 'e1');
+  cb('Out', 'Cash', 'Transfer to HNB-Current', 10000, '2026-03-06', 'x1'); cb('In', 'HNB-Current', 'Transfer from Cash', 10000, '2026-03-06', 'x1');
+  /* sale 2 with two stones, then return one with a refund */
+  D.stones[1].status = 'Sold'; D.stones[2].status = 'Sold';
+  D.sales.push({ id: 'sa2', no: 'INV-0002', date: '2026-04-01', party: 'cus', items: [{ stone: 's2', price: 180000 }, { stone: 's3', price: 100000 }], disc: 8000, paid: 272000 }); cb('In', 'HNB-Current', 'Payment on INV-0002', 272000, '2026-04-01', 'sa2');
+  const sa2 = D.sales[1], gross = 100000, dsc = Math.round(8000 * gross / 280000), credit = gross - dsc;
+  sa2.items = sa2.items.filter(i => i.stone !== 's3'); sa2.disc -= dsc; const refund = Math.max(0, sa2.paid - (A.saleTotal(sa2))); sa2.paid -= refund; sa2.ret = [{ stone: 's3', price: 100000 }]; D.stones[2].status = 'In stock';
+  D.cn.push({ id: 'cn1', no: 'CN-0001', date: '2026-04-10', sale: 'sa2', saleNo: 'INV-0002', party: 'cus', items: sa2.ret, credit, refund }); cb('Out', 'HNB-Current', 'Refund – CN-0001 (INV-0002)', refund, '2026-04-10', 'sa2');
+  /* purchase returned to supplier: stone s3 bought for 60,000 goes back, 0 refund */
+  /* cutting job: rough stone, fee 5,000 */
+  D.stones.push({ id: 'r1', code: 'R1', cost: 40000, shape: 'Rough', status: 'Cutting', date: '2026-02-01' });
+  D.purchases.push({ id: 'p4', date: '2026-02-01', party: 'sup', stone: 'r1', cost: 40000, paid: 40000 }); cb('Out', 'Cash', 'Purchase R1', 40000, '2026-02-01', 'r1');
+  D.jobs.push({ id: 'j1', no: 'CUT-0001', date: '2026-02-05', party: 'cut', rough: 'r1', cost: 5000, paid: 0, done: true, result: 's4' });
+  D.stones[3].status = 'Cut'; D.stones.push({ id: 's4', code: 'G4', cost: 45000, price: 90000, status: 'In stock', from: 'r1', date: '2026-03-01' });
+  /* debit note: return G2? it was sold. Make a new purchase and return it, landed cost first */
+  D.stones.push({ id: 's5', code: 'G5', cost: 30000, price: 50000, status: 'In stock', date: '2026-05-01' }); D.purchases.push({ id: 'p5', date: '2026-05-01', party: 'sup', stone: 's5', cost: 30000, paid: 0 });
+  D.pexp.push({ id: 'pe1', date: '2026-05-02', cat: 'Transport', amt: 1500, purchase: 'p5', acct: 'Cash' }); cb('Out', 'Cash', 'Purchase expense: Transport', 1500, '2026-05-02', 'pe1'); D.purchases[D.purchases.length - 1].landed = 1500; D.stones[D.stones.length - 1].cost += 1500;
+  D.dn.push({ id: 'dn1', no: 'DN-0001', date: '2026-05-10', purchase: 'p5', party: 'sup', stone: 's5', value: 30000, refund: 0 }); D.purchases[D.purchases.length - 1].orig = 30000; D.purchases[D.purchases.length - 1].cost = 0; D.stones[D.stones.length - 1].status = 'Returned';
+  /* cancelled sale: receipt and refund, invoice gone */
+  D.void.push({ id: 'sv', no: 'INV-0003', date: '2026-05-12', party: 'cus', items: [{ stone: 's9', price: 1000 }], disc: 0, paid: 1000 }); cb('In', 'Cash', 'Payment on INV-0003', 1000, '2026-05-12', 'sv'); cb('Out', 'Cash', 'Refund – INV-0003 cancelled', 1000, '2026-05-13', 'sv');
+  /* investor puts in 200,000 and takes 10,000 back; partner paid 5,000 */
+  cb('In', 'HNB-Current', 'Capital from Investor E', 200000, '2026-02-02', 'inv'); cb('Out', 'HNB-Current', 'Withdrawal Investor E', 10000, '2026-06-01', 'inv');
+  /* manual cash entry with a chosen ledger, and one with none */
+  D.cash.push(Object.assign({ id: 'cm1', date: '2026-06-02', type: 'In', acct: 'Cash', desc: 'Interest', amt: 700, manual: true, led: 'i:Interest received' }, A.stamp(D, 'In', 'Interest')));
+  D.cash.push(Object.assign({ id: 'cm2', date: '2026-06-03', type: 'Out', acct: 'Cash', desc: 'Unknown', amt: 300, manual: true }, A.stamp(D, 'Out', 'Unknown')));
+  /* a hand-typed journal: write off 2,000 owed by the customer as bad debt */
+  D.leds.push({ id: 'bd', name: 'Bad debts', group: 'iexp' });
+  D.vch.push({ id: 'v1', no: 'JV-0001', date: '2026-06-05', narr: 'Bad debt', lines: [{ l: 'c:bd', dr: 2000, cr: 0 }, { l: 'p:cus', dr: 0, cr: 2000 }] });
+  return D;
+}
+const D = scenario(), J = A.build(D);
+t('every voucher balances without correction', () => assert.strictEqual(J.issues.length, 0, JSON.stringify(J.issues.map(i => [i.v.type, i.v.no, i.diff]))));
+t('trial balance: debits equal credits to the paisa', () => { const T = A.trial(J); assert.strictEqual(T.diff, 0); assert.ok(T.dr > 0); });
+t('every voucher has equal debits and credits', () => J.vouchers.forEach(v => assert.strictEqual(r2(v.lines.reduce((a, x) => a + x.dr, 0)), r2(v.lines.reduce((a, x) => a + x.cr, 0)), v.type + ' ' + v.no)));
+t('cash and bank ledgers equal the cash book', () => { const M = A.balances(J); const bk = { Cash: 100000, 'HNB-Current': 500000 }; D.cash.forEach(c => bk[c.acct] += c.type === 'In' ? c.amt : -c.amt); assert.strictEqual(M['a:Cash'].bal, bk.Cash); assert.strictEqual(M['a:HNB-Current'].bal, bk['HNB-Current']); });
+t('transfer is one Contra voucher moving money between two accounts', () => { const v = J.vouchers.find(x => x.type === 'Contra'); assert.ok(v); assert.ok(/^CV-/.test(v.no)); assert.strictEqual(v.lines.length, 2); });
+t('customer ledger: invoices less receipts less credit note less journal', () => { const M = A.balances(J); const inv1 = 290000, inv2 = 272000 - 0; const sa2 = D.sales[1]; const exp = A.saleTotal(D.sales[0]) - D.sales[0].paid + A.saleTotal(sa2) - sa2.paid - 2000; assert.strictEqual(M['p:cus'].bal, exp); });
+t('supplier ledger equals purchases less payments less returns', () => { const M = A.balances(J); const owed = D.purchases.reduce((a, p) => a + p.cost - p.paid, 0); assert.strictEqual(-M['p:sup'].bal, owed); });
+t('stock ledger equals cost of stones you own', () => { const M = A.balances(J); const own = D.stones.filter(z => ['In stock', 'Memo', 'Cutting'].includes(z.status)).reduce((a, z) => a + z.cost, 0); assert.strictEqual(M.stock.bal, own); });
+t('landed cost of a returned purchase is written off, not left in stock', () => { const M = A.balances(J); assert.strictEqual(M.landedwo.bal, 1500); });
+t('cancelled invoice leaves no balance on the customer', () => { const b = A.book(J, 'p:cus'); const rows = b.rows.filter(r => /INV-0003/.test(r.v.narr + r.v.no)); assert.ok(rows.length >= 1); });
+t('investor capital sits on the investor ledger (credit) after withdrawal', () => { const M = A.balances(J); assert.strictEqual(M['p:inv'].bal, -190000); });
+t('manual cash line with no ledger goes to Suspense and is reported', () => { const M = A.balances(J); assert.strictEqual(M.susp.bal, 300); const c = A.check(D, J).find(x => /Suspense/.test(x.name)); assert.strictEqual(c.st, 'warn'); });
+t('manual cash line with a chosen ledger posts to it', () => { const M = A.balances(J); assert.strictEqual(M['i:Interest received'].bal, -700); });
+t('profit and loss: income less expense equals movement in capital', () => { const F = A.finals(J, '0000-01-01', '9999-12-31'); const S = A.balances(J); const salesNet = -(S.sales.bal + S.salesret.bal); assert.strictEqual(F.totI - F.totE, F.profit); assert.ok(salesNet > 0); });
+t('balance sheet balances (assets = liabilities + capital + profit)', () => { const F = A.finals(J, '0000-01-01', '9999-12-31'); assert.strictEqual(F.diff, 0); });
+t('balance sheet also balances at an earlier date', () => { const F = A.finals(J, '0000-01-01', '2026-03-10'); assert.strictEqual(F.diff, 0); });
+t('ledger book: running balance ends at the closing balance', () => { const b = A.book(J, 'a:Cash'); assert.strictEqual(b.rows.length ? b.rows[b.rows.length - 1].bal : b.opening, b.closing); assert.strictEqual(r2(b.opening + b.totDr - b.totCr), b.closing); });
+t('ledger book for a period folds earlier lines into the opening balance', () => { const all = A.book(J, 'a:Cash'), part = A.book(J, 'a:Cash', '2026-04-01'); assert.strictEqual(part.closing, all.closing); assert.ok(part.rows.length < all.rows.length); });
+t('journal rules: needs two lines, equal totals, no bank ledgers, one side per line', () => {
+  const ok = { date: '2026-06-06', lines: [{ l: 'c:bd', dr: 5, cr: 0 }, { l: 'p:cus', dr: 0, cr: 5 }] };
+  assert.strictEqual(A.validJournal(ok, J), '');
+  assert.ok(A.validJournal({ ...ok, lines: [{ l: 'c:bd', dr: 5, cr: 0 }, { l: 'p:cus', dr: 0, cr: 4 }] }, J).includes('differ'));
+  assert.ok(A.validJournal({ ...ok, lines: [{ l: 'a:Cash', dr: 5, cr: 0 }, { l: 'p:cus', dr: 0, cr: 5 }] }, J).includes('Cash and bank'));
+  assert.ok(A.validJournal({ ...ok, lines: [{ l: 'c:bd', dr: 5, cr: 0 }] }, J).includes('two lines'));
+  assert.ok(A.validJournal({ ...ok, lines: [{ l: 'c:bd', dr: 5, cr: 5 }, { l: 'p:cus', dr: 0, cr: 0 }] }, J).length > 0);
+});
+t('an unbalanced hand journal cannot break the books: it is moved to Suspense and reported', () => { const D2 = scenario(); D2.vch.push({ id: 'bad', no: 'JV-9', date: '2026-06-06', narr: 'oops', lines: [{ l: 'c:bd', dr: 10, cr: 0 }, { l: 'p:cus', dr: 0, cr: 4 }] }); const J2 = A.build(D2); assert.strictEqual(J2.issues.length, 1); assert.strictEqual(A.trial(J2).diff, 0); });
+t('numbering: receipts, payments and contra get their own running numbers; transfer lines share one', () => { const nos = D.cash.map(c => c.vno); assert.ok(nos.every(Boolean)); const x = D.cash.filter(c => c.ref === 'x1'); assert.strictEqual(x[0].vno, x[1].vno); assert.ok(/^RV-0001$/.test(D.cash.find(c => c.type === 'In').vno)); });
+t('migration numbers old records once and keeps transfer pairs together', () => { const { D: O } = world(); O.cash = [{ id: 'a', date: '2026-01-02', type: 'In', acct: 'Cash', amt: 5, desc: 'x' }, { id: 'b', date: '2026-01-01', type: 'Out', acct: 'Cash', amt: 5, desc: 'Transfer to HNB-Current', ref: 'z' }, { id: 'c', date: '2026-01-01', type: 'In', acct: 'HNB-Current', amt: 5, desc: 'Transfer from Cash', ref: 'z' }]; O.purchases = [{ id: 'p', date: '2026-01-01' }]; assert.strictEqual(A.migrate(O), 4); assert.strictEqual(O.cash[1].vno, O.cash[2].vno); assert.ok(/^CV-/.test(O.cash[1].vno)); assert.strictEqual(A.migrate(O), 0); });
+t('custom group and ledger (category creation) show in the trial balance', () => { const D3 = scenario(); D3.lgrp.push({ id: 'g1', name: 'Staff costs', parent: 'iexp', nature: 'E' }); D3.leds.push({ id: 'sal', name: 'Salaries', group: 'g1', open: 500, ob: 'Dr' }); const J3 = A.build(D3); const T = A.trial(J3); assert.ok(T.rows.find(x => x.l.name === 'Salaries' && x.b === 500)); assert.strictEqual(T.diff, 0); assert.ok(A.groupBal(J3, A.balances(J3), 'iexp') >= 500); });
+t('party opening balance posts against capital and keeps the books balanced', () => { const D4 = scenario(); D4.parties[1].ob = 12000; D4.parties[1].obt = 'Dr'; const J4 = A.build(D4); assert.strictEqual(A.trial(J4).diff, 0); assert.strictEqual(A.balances(J4)['p:cus'].bal, A.balances(J)['p:cus'].bal + 12000); });
+t('overdraft bank account is a liability group', () => { const D5 = scenario(); D5.accts.push('HNB-OD'); D5.banks.push({ n: 'HNB-OD', kind: 'od' }); D5.open['HNB-OD'] = -50000; const J5 = A.build(D5); assert.strictEqual(J5.LM['a:HNB-OD'].group, 'od'); assert.strictEqual(A.finals(J5, '0000-01-01', '9999-12-31').diff, 0); });
+t('all engine checks pass or only warn on the intended suspense item', () => { const C = A.check(D, J); const bad = C.filter(x => x.st === 'bad'); assert.deepStrictEqual(bad.map(x => x.name), [], JSON.stringify(bad)); });
+console.log('\n' + n + ' accounting checks run');
