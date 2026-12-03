@@ -1,0 +1,8 @@
+/* Accounting pages: final accounts layout, tips, favourites */
+.fa2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:800px){.fa2{grid-template-columns:1fr}}
+.ctip{margin:6px 0 12px;padding:8px 12px;border:1px solid var(--bd);border-radius:10px;background:var(--s2);font-size:13.5px}
+.ctip summary{cursor:pointer;font-weight:600}
+.ctip p{margin:6px 0 0}
+.favt:hover{box-shadow:0 2px 10px rgba(0,0,0,.18)}
+#pg table td a{color:inherit;text-decoration:underline dotted}
