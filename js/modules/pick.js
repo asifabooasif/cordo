@@ -1,9 +1,9 @@
 /* Gem ERP :: modules/pick.js
-   Search everywhere. Every drop-down with 6 or more choices becomes a type-to-search box (works with the keyboard:
+   Search everywhere. Every drop-down with 3 or more choices becomes a type-to-search box (works with the keyboard:
    type, Up/Down, Enter, Esc). Every tick-list of stones (new invoice, memo, returns, quotations) gets a search box with
    category and lot filters. Nothing else in the app needs to change: the original <select> stays in the page, hidden. */
 const Pick = (function () {
-  const MIN = 6;
+  const MIN = 2;
   const norm = s => String(s || '').toLowerCase();
   let panel = null, cur = null;
   const closePanel = () => { if (panel) { panel.remove(); panel = null; } if (cur) { cur.w.classList.remove('open'); cur = null; } };
@@ -50,7 +50,7 @@ const Pick = (function () {
   }
   /* tick-lists of stones: search + category + lot */
   function enhancePick(box) {
-    if (box.dataset.pk || box.children.length < 6) return; box.dataset.pk = '1';
+    if (box.dataset.pk || box.children.length < 4) return; box.dataset.pk = '1';
     const rows = () => [...box.children].filter(c => c.tagName === 'DIV' && !c.classList.contains('pkbar')), txtOf = r => norm(r.textContent);
     const all = rows().map(txtOf).join(' '), cats = (typeof TYPES !== 'undefined' ? TYPES : []).filter(t => all.includes(norm(t))), lots = (D.lots || []).filter(l => all.includes(norm(l.no)));
     const bar = document.createElement('div'); bar.className = 'pkbar';

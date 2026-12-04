@@ -50,6 +50,7 @@ const Books = (function () {
     const td = A.r2(v.lines.reduce((a, x) => a + x.dr, 0)), tc = A.r2(v.lines.reduce((a, x) => a + x.cr, 0));
     const src = v.src || {}, btn = [];
     if (src.k === 'sale' && D.sales.some(x => x.id === src.id)) btn.push(`<button onclick="inv('${src.id}')">Open invoice</button>`);
+    if (src.k === 'chq') btn.push(`<button onclick="dlg.close();location.hash='cheques'">Open Cheque Desk</button>`);
     if (src.k === 'cn') btn.push(`<button onclick="cnView('${src.id}')">Open credit note</button>`);
     if (src.k === 'dn') btn.push(`<button onclick="dnView('${src.id}')">Open debit note</button>`);
     if (src.k === 'cash' && v.type === 'Receipt' && D.cash.some(c => c.id === src.id && c.ref && D.sales.some(s => s.id === c.ref))) btn.push(`<button onclick="receipt('${src.id}')">Print receipt</button>`);

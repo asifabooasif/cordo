@@ -18,9 +18,9 @@
   const GROUPS = [
     ['cap', 'Capital Account', '', 'L'], ['invcap', 'Investors (capital)', 'cap', 'L'],
     ['loan', 'Loans (Liability)', '', 'L'], ['od', 'Bank OD Accounts', 'loan', 'L'],
-    ['cl', 'Current Liabilities', '', 'L'], ['cred', 'Sundry Creditors', 'cl', 'L'], ['ptn', 'Partners (amounts due)', 'cl', 'L'], ['dut', 'Duties & Taxes', 'cl', 'L'],
+    ['cl', 'Current Liabilities', '', 'L'], ['cred', 'Sundry Creditors', 'cl', 'L'], ['ptn', 'Partners (amounts due)', 'cl', 'L'], ['dut', 'Duties & Taxes', 'cl', 'L'], ['pdcl', 'Post-dated Cheques issued', 'cl', 'L'],
     ['fa', 'Fixed Assets', '', 'A'],
-    ['ca', 'Current Assets', '', 'A'], ['stk', 'Stock-in-hand', 'ca', 'A'], ['debt', 'Sundry Debtors', 'ca', 'A'], ['cash', 'Cash-in-hand', 'ca', 'A'], ['bank', 'Bank Accounts', 'ca', 'A'], ['adv', 'Loans & Advances (Asset)', 'ca', 'A'],
+    ['ca', 'Current Assets', '', 'A'], ['pdc', 'Post-dated Cheques in hand', 'ca', 'A'], ['stk', 'Stock-in-hand', 'ca', 'A'], ['debt', 'Sundry Debtors', 'ca', 'A'], ['cash', 'Cash-in-hand', 'ca', 'A'], ['bank', 'Bank Accounts', 'ca', 'A'], ['adv', 'Loans & Advances (Asset)', 'ca', 'A'],
     ['sus', 'Suspense A/c', '', 'A'],
     ['sal', 'Sales Accounts', '', 'I'], ['dinc', 'Direct Incomes', '', 'I'], ['iinc', 'Indirect Incomes', '', 'I'],
     ['cogs', 'Cost of Goods Sold', '', 'E'], ['dexp', 'Direct Expenses', '', 'E'], ['iexp', 'Indirect Expenses', '', 'E']
@@ -45,13 +45,13 @@
     return /^cash\b/i.test(name) || /\bcash$/i.test(name) ? 'cash' : 'bank';
   }
   function partyGroup(p) {
-    return p.type === 'Customer' ? 'debt' : p.type === 'Partner' ? 'ptn' : p.type === 'Investor' ? 'invcap' : 'cred';
+    return p.type === 'Customer' ? 'debt' : (p.type === 'Partner' || p.type === 'Investor') ? 'invcap' : 'cred';
   }
   const SYS = [
     ['cap', "Owner's Capital Account", 'cap'], ['stock', 'Stock-in-hand (gems)', 'stk'], ['sales', 'Sales', 'sal'], ['salesret', 'Sales returns', 'sal'],
     ['cogs', 'Cost of stones sold', 'cogs'], ['discall', 'Discount allowed', 'iexp'], ['landedwo', 'Landed cost written off', 'iexp'],
     ['pshare', "Partners' profit share", 'iexp'], ['invprofit', "Investors' profit share (lots)", 'iexp'], ['pcap', "Partners' capital share settled", 'cap'], ['invdist', 'Profit distributed to investors', 'cap'],
-    ['cashdiff', 'Cash short and excess', 'iexp'], ['susp', 'Suspense Account', 'sus']
+    ['cashdiff', 'Cash short and excess', 'iexp'], ['pdcin', 'Cheques in hand (PDC received)', 'pdc'], ['pdcout', 'Cheques issued (PDC payable)', 'pdcl'], ['susp', 'Suspense Account', 'sus']
   ];
 
   function ledgers(D) {
@@ -82,6 +82,19 @@
     }
     return { vno: nextNo(D, type === 'In' ? 'RV' : 'PV') };
   }
+  /* ---------- cheques: settling the documents a cheque pays ---------- */
+  const docDue = d => r2((d.items ? saleTotal(d) : d.cost) - (d.paid || 0));
+  const docKind = d => d.items ? 'sales' : (d.stone || d.lotId) ? 'purchases' : 'jobs';
+  function settleCheque(D, c) {
+    let left = r2(c.amt); const out = [];
+    const take = (d, cap) => { const p = Math.min(docDue(d), cap == null ? left : Math.min(cap, left)); if (p > 0.004) { d.paid = r2((d.paid || 0) + p); left = r2(left - p); out.push({ kind: docKind(d), id: d.id, amt: p }); } };
+    (c.links || []).forEach(l => { const d = (D[l.kind] || []).find(x => x.id === l.id); if (d && left > 0) take(d, l.amt); });
+    const docs = (c.type === 'Received' ? (D.sales || []) : (D.purchases || []).concat(D.jobs || [])).filter(x => x.party === c.party && docDue(x) > 0.004).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+    docs.forEach(d => { if (left > 0) take(d); });
+    c.settled = out; c.onacct = left; c.v2 = true; return out;
+  }
+  function unsettleCheque(D, c) { (c.settled || []).forEach(s => { const d = (D[s.kind] || []).find(x => x.id === s.id); if (d) d.paid = r2(Math.max(0, (d.paid || 0) - s.amt)); }); c.settled = []; c.onacct = 0; }
+
   /* one-time numbering of records made before this version */
   function migrate(D) {
     let n = 0;
@@ -95,6 +108,8 @@
       n++;
     });
     (D.purchases || []).map((p, i) => ({ p, i })).filter(x => !x.p.no).sort((a, b) => byDate(a.p, b.p) || a.i - b.i).forEach(x => { x.p.no = nextNo(D, 'PUR'); n++; });
+    /* cheques made before the cheque-in-hand ledger: post them now, so every cheque follows the same rules */
+    (D.chq || []).forEach(c => { if (c.status === 'Pending' && !c.v2) { const t = new Date().toISOString().slice(0, 10); if (!c.recvDate) c.recvDate = c.date < t ? c.date : t; settleCheque(D, c); n++; } if (c.v2 && !c.vno) { c.vno = nextNo(D, c.type === 'Received' ? 'RV' : 'PV'); n++; } });
     return n;
   }
 
@@ -222,6 +237,18 @@
       add({ id: 'os:' + z.id, date: z.date || '', type: 'Journal', no: 'OS-' + (z.code || ''), narr: 'Stock introduced without a purchase record: ' + (z.code || ''), src: { k: 'stone', id: z.id }, lines: [{ l: 'stock', dr: z.cost }, { l: 'cap', cr: z.cost }] });
     });
 
+    /* cheques (Tally-style post-dated cheque handling): the moment a cheque is received the customer's balance falls and
+       'Cheques in hand' rises; the moment one is issued the supplier's balance falls and 'Cheques issued' rises. The bank
+       moves only when the cheque clears (a cash-book line). A returned or cancelled cheque reverses the first entry. */
+    (D.chq || []).forEach(c => {
+      if (!c.v2) return;
+      const In = c.type === 'Received', pdc = In ? 'pdcin' : 'pdcout', nm = (parties[c.party] || {}).name || '?', d0 = c.recvDate || c.date;
+      add({ id: 'ck:' + c.id, date: d0, type: In ? 'Receipt' : 'Payment', no: c.vno || '', narr: 'Cheque ' + c.no + (In ? ' received from ' : ' issued to ') + nm + ' (dated ' + c.date + ')', src: { k: 'chq', id: c.id }, party: c.party,
+        lines: In ? [{ l: pdc, dr: c.amt }, { l: pl(c.party), cr: c.amt }] : [{ l: pl(c.party), dr: c.amt }, { l: pdc, cr: c.amt }] });
+      if (c.status === 'Returned' || c.status === 'Cancelled') add({ id: 'ckr:' + c.id, date: c.retDate || c.cancelDate || d0, type: 'Journal', no: 'CR-' + c.no, narr: 'Cheque ' + c.no + (c.status === 'Returned' ? ' returned by the bank' : ' cancelled') + ' - entry reversed', src: { k: 'chq', id: c.id }, party: c.party,
+        lines: In ? [{ l: pl(c.party), dr: c.amt }, { l: pdc, cr: c.amt }] : [{ l: pdc, dr: c.amt }, { l: pl(c.party), cr: c.amt }] });
+    });
+
     /* cash book lines: every one is a Receipt, Payment or Contra with its other side found from the document it belongs to */
     const xfer = c => /^Transfer (to|from) /.test(c.desc || '');
     const pairs = {}, groups = {}, singles = [];
@@ -239,7 +266,7 @@
       if (r && jMap[r]) return pl(jMap[r].party);
       if (r && eMap[r]) return xl(eMap[r].cat);
       if (r && xMap[r]) return 'stock';
-      if (r && cMap[r]) return pl(cMap[r].party);
+      if (r && cMap[r]) return cMap[r].v2 ? (cMap[r].type === 'Received' ? 'pdcin' : 'pdcout') : pl(cMap[r].party);
       if (r && parties[r]) return pl(r);
       if (/^Balance adjustment|^Cash count|difference/i.test(c.desc || '') && !c.ref) return 'cashdiff';
       return 'susp';
@@ -368,6 +395,9 @@
     const lotBad = [];
     (D.lots || []).forEach(l => { const pc = sum((D.purchases || []).filter(p => p.lotId === l.id), p => (p.orig != null ? p.orig : p.cost)); if (Math.abs(pc - (l.cost || 0)) > tol) lotBad.push(l.no + ': lot cost ' + r2(l.cost) + ', purchases ' + r2(pc)); const f = sum(l.fund || [], x => x.pct || 0); if (f > 100.01) lotBad.push(l.no + ': investor profit shares add to ' + f + '%'); });
     R.push({ name: 'Lots: lot cost = its purchases, investor profit shares within 100%', exp: 0, act: lotBad.length, d: lotBad.length, st: lotBad.length ? 'bad' : 'ok', items: lotBad, hint: '', money: false });
+    const pend = t => r2(sum((D.chq || []).filter(c => c.v2 && c.status === 'Pending' && c.type === t), c => c.amt));
+    add('Cheques in hand ledger = received cheques not yet cleared', pend('Received'), (M.pdcin || { bal: 0 }).bal, { hint: 'Every received cheque is held here until the bank clears it. A returned cheque is taken out again.' });
+    add('Cheques issued ledger = issued cheques not yet cleared', pend('Issued'), -(M.pdcout || { bal: 0 }).bal, { hint: 'Every issued cheque is owed to the bank here until it clears.' });
     const gone = J.ledgers.filter(l => l.gone && Math.abs((M[l.id] || { bal: 0 }).bal) >= .5).map(l => l.name + ' has a balance but the party was deleted');
     R.push({ name: 'No balances on deleted parties or missing ledgers', exp: 0, act: gone.length, d: gone.length, st: gone.length ? 'warn' : 'ok', items: gone, hint: '', money: false });
     return R;
@@ -406,6 +436,6 @@
     return '';
   }
 
-  g.GemAcct = { lotReport, GROUPS, DEF_EXP, DEF_INC, build, book, balances, trial, finals, check, validJournal, stamp, migrate, nextNo, ledgers, allGroups, groupBal, descendants, acList, expCats, incCats, isDebitNature, r2, saleTotal, acctGroup, partyGroup };
+  g.GemAcct = { settleCheque, unsettleCheque, docDue, lotReport, GROUPS, DEF_EXP, DEF_INC, build, book, balances, trial, finals, check, validJournal, stamp, migrate, nextNo, ledgers, allGroups, groupBal, descendants, acList, expCats, incCats, isDebitNature, r2, saleTotal, acctGroup, partyGroup };
   if (typeof module !== 'undefined') module.exports = g.GemAcct;
 })(typeof window !== 'undefined' ? window : globalThis);

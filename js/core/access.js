@@ -11,7 +11,10 @@ const BLOCK={
 };
 const role=()=>(window.Me&&Me.role)||'owner';
 window.myRole=role;
-window.pageOK=k=>!(BLOCK[role()]||[]).includes(k);
+const ALWAYS=['favs','coach','guide'],CHILD={ledger:'ledgers',lot:'lots'};
+/* The owner can choose, person by person, which tabs they may open (Team & Access → Tabs). With no list, the role's defaults apply. */
+window.myTabs=()=>{const em=((window.Me&&Me.email)||'').toLowerCase();return role()==='owner'?null:(typeof D!=='undefined'&&D.tabs&&D.tabs[em])||null};
+window.pageOK=k=>{const t=window.myTabs();if(t)return ALWAYS.includes(k)||t.includes(k)||t.includes(CHILD[k]);return!(BLOCK[role()]||[]).includes(k)};
 window.deny=()=>{alert('Your role ('+(ROLES[role()]||role())+') does not allow this.');return false};
 window.applyRole=()=>{window.__ro=role()==='accountant';const c=document.body.classList;c.toggle('ro',window.__ro);['owner','manager','staff','accountant'].forEach(r=>c.toggle('role-'+r,role()===r))};
 const SENS=/cost|profit|expense|cash|bank|net\b|margin|fee/i,SENS_CARD=/profit|expense|cash|payable|margin|target|cost/i;

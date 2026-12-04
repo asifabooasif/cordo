@@ -12,7 +12,7 @@ const GROUPS=[
  {id:'money',n:'Money',d:'Cash, banks, cheques and payments',ic:'wallet',p:['cash','cashcount','bankrec','recurring','cheques','collections','paycal','expenses']},
  {id:'books',n:'Accounts',d:'Vouchers, ledgers, banks and final accounts',ic:'calc',p:['vouchers','daybook','ledgers','ledger','coa','tbal','finals','acproof','banks','investors','find','recpay','coach']},
  {id:'insights',n:'Insights',d:'Reports, analytics and closing the books',ic:'bars',p:['analytics','salesteam','insights','trends','finrep','proof','daily','period','reports','suppliers','customers','insurance','closing']},
- {id:'people',n:'People',d:'Customers, suppliers, partners and files',ic:'users',p:['profile','parties','partners','docs']},
+ {id:'people',n:'People',d:'Customers, suppliers, partners and files',ic:'users',p:['profile','parties','docs']},
  {id:'system',n:'System',d:'Safety, backup, team and settings',ic:'shield',p:['guardian','check','quality','backup','import','team','system','audit','log','guide']}
 ];
 const PD={lots:'Lot-wise purchases with funding and profit',lot:'One lot: categories, stones, funders, entries',favs:'Your own list of quick tabs',vouchers:'Payment, Receipt, Contra and Journal entries',daybook:'Every voucher by date',ledgers:'All ledgers with balances',ledger:'Every transaction on one ledger',coa:'Groups, ledgers and categories',tbal:'Debits equal credits',finals:'Profit and loss, balance sheet',acproof:'Proves the double-entry books agree',banks:'Create and manage bank accounts',investors:'Capital in, paid out, profit share',find:'Search customers and suppliers',recpay:'Who owes you and who you owe',salesapp:'Invoices and stones on approval',coach:'Set-up checklist and how-to guidance',dashboard:'Command Center with live numbers',alerts:'Everything that needs attention today',tasks:'Follow-ups for you and the team',approvals:'Requests waiting for a manager',
@@ -20,7 +20,7 @@ const PD={lots:'Lot-wise purchases with funding and profit',lot:'One lot: catego
  purchases:'Buy stones and pay suppliers',sales:'Invoices, payments and returns',quotes:'Quotations and automatic follow-ups',wants:'What customers are looking for',reminders:'Overdue payments and WhatsApp reminders',
  cash:'Every rupee in and out',cashcount:'Count the till and match the book',bankrec:'Match the bank statement',recurring:'Rent, salaries and subscriptions',cheques:'Cheques received and issued',collections:'Money customers owe you',paycal:'What you owe and when',expenses:'Business spending by type',
  analytics:'Profit by customer, supplier and stone',salesteam:'Sales, targets and commission by person',insights:'Buying and pricing ideas',trends:'Sales and profit over time',finrep:'Profit and loss, balance sheet',proof:'Proves the books add up',daily:'Today in one page',period:'Any date range summarised',reports:'Printable business reports',suppliers:'Supplier balances and history',customers:'Who buys, who pays on time',insurance:'Stock valuation for insurers and banks',closing:'Lock a finished month',
- profile:'Everything about one customer',parties:'Customers and suppliers',partners:'Partner shares and statements',docs:'Bills, IDs, agreements and scans',
+ profile:'Everything about one customer',parties:'Customers and suppliers',partners:'Investor shares in single stones',docs:'Bills, IDs, agreements and scans',
  guardian:'Live safety score and tamper checks',check:'Finds and fixes broken records',quality:'Missing photos, prices and phone numbers',backup:'Download and restore your data',import:'Bring stones and parties from Excel',team:'Who can sign in and what they see',system:'Restore points, storage and errors',audit:'Who changed what, and when',log:'Recent activity',guide:'How to use each page'};
 const LAB=()=>Object.fromEntries(NAV);
 const ok=k=>typeof pages[k]=='function'&&(typeof pageOK!='function'||pageOK(k));
@@ -28,7 +28,7 @@ const gOf=k=>GROUPS.find(g=>g.p.includes(k)||('hub-'+g.id)===k);
 let open=LS('gem_menu3',{}),fav=LS('gem_fav',[]),rec=LS('gem_recent',[]),q='',cur='favs';
 const root=document.documentElement;
 /* ---- appearance settings ---- */
-const dens=()=>LS('gem_density','comfortable'),mot=()=>LS('gem_motion','on');
+const dens=()=>LS('gem_density','compact'),mot=()=>LS('gem_motion','on');
 function applyPrefs(){root.setAttribute('data-density',dens());root.setAttribute('data-motion',mot());document.body.classList.toggle('rail',!!LS('gem_rail',false))}
 /* ---- dropdown panel (used by top bar, rail flyouts and menus) ---- */
 const DD={el:null,show(a,html,o){o=o||{};DD.close();const d=document.createElement('div');d.className='dd '+(o.cls||'');d.innerHTML=html;document.body.appendChild(d);const r=a.getBoundingClientRect(),w=d.offsetWidth,h=d.offsetHeight;let x=o.side==='right'?r.right+8:o.align==='right'?r.right-w:r.left,y=o.side==='right'?r.top:r.bottom+8;x=Math.max(8,Math.min(x,innerWidth-w-8));y=Math.max(8,Math.min(y,innerHeight-h-8));d.style.left=x+'px';d.style.top=y+'px';DD.el=d;a.setAttribute('aria-expanded','true');DD.a=a;requestAnimationFrame(()=>d.classList.add('on'))},
