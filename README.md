@@ -3,6 +3,11 @@
 Stock, purchases, sales, memo, cutting jobs, cash book, reports and now cloud sync for a gem business.
 Runs in the browser, works offline, installs on a phone. No build step.
 
+## Version 4.3: exact investor payouts, Google Drive file storage
+
+- **Pay investors exactly**: Investors → Pay… (or Pay profit / Pay… on a lot). Per lot it shows profit share, profit paid, profit due, capital released, capital paid, capital due, and fills the amounts for "Profit only", "Capital released only" or "Everything due now". Profit and capital are posted as separate lines of one voucher, so the lot shows exactly what was paid and what is left. Paying more than due is refused unless you allow an advance.
+- **Google Drive storage** (System → File Storage): connect once; new photos, certificates, document scans and the logo are moved to a "Gem ERP Files" folder in Drive and the app keeps a short `@d:` reference, so Firebase stays small. "Move existing files now" migrates what is already saved; "Free Firebase space" removes the unused old copies. Needs the Google Drive API enabled for the Firebase project (steps are on the page). Customer ID scans stay in Firebase by default.
+
 ## Version 4.2: cheque ledgers, one Investors list, tab access, compact
 
 - **Cheques follow the Tally Prime way**: received cheque = Dr *Cheques in hand* / Cr customer at once (invoice settled); clearing = Dr Bank / Cr Cheques in hand; returned or cancelled = the first entry is reversed and the amount is due again (bank charge optional, recoverable from the customer). Issued cheques use the *Cheques issued (PDC)* ledger the same way. Method = Cheque shows only the cheque fields. Old uncleared cheques are migrated once.

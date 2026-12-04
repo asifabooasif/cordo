@@ -54,7 +54,7 @@ pages.investors = function () {
 };
 function invEdit(id) { const p = D.parties.find(x => x.id == id); form('Investor details – ' + p.name, [{ k: 'name', l: 'Name' }, { k: 'phone', l: 'Phone' }, { k: 'address', l: 'Address' }, { k: 'nic', l: 'NIC / passport no' }, { k: 'bankd', l: 'Bank details for payments' }, { k: 'share', l: 'Agreed profit share %', t: 'number' }, { k: 'since', l: 'Invested since', t: 'date' }, { k: 'note', l: 'Agreement notes' }], p, r => { if (!r.name) return false; Object.assign(p, r); }); }
 function invIn(id) { Vch.cashVoucher('In', { led: 'p:' + id, narr: 'Capital from ' + P(id) }); }
-function invOut(id) { Vch.cashVoucher('Out', { led: 'p:' + id, narr: 'Paid to ' + P(id) }); }
+function invOut(id) { invPay(id); }
 function invProfit(id) {
   const p = D.parties.find(x => x.id == id); if (!(p.share > 0)) return alert('Set the agreed profit share % in Details first.');
   form('Allocate profit to ' + p.name, [{ k: 'from', l: 'Profit from', t: 'date' }, { k: 'to', l: 'to', t: 'date' }, { k: 'amt', l: 'Amount to credit (Rs) — leave 0 to calculate from the period', t: 'number' }], { from: today().slice(0, 7) + '-01', to: today() }, r => {

@@ -415,8 +415,11 @@
       const own = ['In stock', 'Memo', 'Cutting'], stock = sum(st.filter(z => own.includes(z.status)), z => z.cost || 0), profit = r2(rev - sc);
       const inv = (l.fund || []).filter(f => f.inv && f.inv !== 'co').map(f => {
         const rel = cost > 0 ? Math.min(f.amt, f.amt / cost * sc) : 0, pf = (f.pct || 0) / 100 * profit;
-        const paid = sum((D.cash || []).filter(c => c.lot === l.id && c.ref === f.inv && !c.fund), c => c.type === 'Out' ? c.amt : -c.amt);
-        return { f, party: f.inv, funded: f.amt, pct: f.pct || 0, released: r2(rel), profit: r2(pf), paid: r2(paid), due: r2(rel + pf - paid), owed: r2(f.amt + pf - paid) };
+        /* what was paid to this investor for the lot, split into profit and capital. A payment with no label goes to profit first. */
+        const L = (D.cash || []).filter(c => c.lot === l.id && c.ref === f.inv && !c.fund), sg = c => c.type === 'Out' ? c.amt : -c.amt;
+        const pP = sum(L.filter(c => c.part === 'profit'), sg), pC = sum(L.filter(c => c.part === 'capital'), sg), pU = sum(L.filter(c => c.part !== 'profit' && c.part !== 'capital'), sg);
+        const profitTarget = Math.max(0, pf), capTarget = rel + Math.min(0, pf), useP = Math.min(pU, Math.max(0, profitTarget - pP)), profitPaid = pP + useP, capitalPaid = pC + (pU - useP), paid = pP + pC + pU;
+        return { f, party: f.inv, funded: f.amt, pct: f.pct || 0, released: r2(rel), profit: r2(pf), paid: r2(paid), profitPaid: r2(profitPaid), capitalPaid: r2(capitalPaid), profitDue: r2(profitTarget - profitPaid), capitalDue: r2(capTarget - capitalPaid), due: r2(rel + pf - paid), owed: r2(f.amt + pf - paid) };
       });
       const invAmt = sum(inv, x => x.funded), invPct = sum(inv, x => x.pct);
       return { lot: l, cost: r2(cost), stones: st.length, sold: n, revenue: r2(rev), soldCost: r2(sc), stock: r2(stock), profit, invFunded: r2(invAmt), coFunded: r2(cost - invAmt), coPct: r2(100 - invPct), coProfit: r2(profit * (100 - invPct) / 100), inv };
