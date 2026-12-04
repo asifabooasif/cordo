@@ -128,7 +128,8 @@ window.Drive = Drive;
 pages.storage = function () {
   const st = Drive.state(), cfg = D.drive || {}, pend = Drive.pending(), all = JSON.stringify(D), nd = (all.match(/"@d:[\w-]+/g) || []).length, nf = (all.match(/"@f:[a-z0-9-]+/g) || []).length;
   let mb = 0; try { Drive.targets().forEach(t => mb += t.v.length); } catch (x) { }
-  const _a = fbAuth(), local = !_a || !_a.currentUser;
+  let _a = null; try { _a = (typeof Cloud !== 'undefined' && Cloud.auth) || null; } catch (x) { }
+  const local = !_a || !_a.currentUser;
   return `<h1>File Storage</h1><div class="kp"><div class="k"><small>On Google Drive</small><b>${nd}</b></div><div class="k"><small>Waiting to move</small><b>${pend}</b></div><div class="k"><small>Still in Firebase</small><b>${nf}</b></div><div class="k"><small>Big files in this device’s data</small><b>${(mb * 0.75 / 1048576).toFixed(1)} MB</b></div></div>
   <div class="card"><h3>Google Drive</h3><p>${st.live ? '<b style="color:var(--g)">✔ Connected on this device</b> (for about an hour; reconnect when asked).' : local ? '<span class="m">Not available in “this device only” mode. Sign in with Google to use Drive.</span>' : '<b>Not connected on this device.</b>'}${st.err ? `<br><span class="bad">${e(st.err)}</span>` : ''}</p>
   <div class="bar"><button class="b1" onclick="driveConnect()">${st.live ? 'Reconnect' : 'Connect Google Drive'}</button><label><input type="checkbox" ${cfg.on ? 'checked' : ''} onchange="driveToggle(this.checked)"> Save new photos and files to Google Drive</label></div>
