@@ -12,6 +12,12 @@
    Setup in Google Cloud (once): enable the "Google Drive API" for the Firebase project and add the scope drive.file to the
    OAuth consent screen. */
 const Drive = (function () {
+  /* the sign-in lives in the Firebase SDK itself; the sync module (cloud.js) keeps its variables private, so read it here */
+  const FB = () => (window.firebase && window.firebase.apps && window.firebase.apps.length) ? window.firebase : null;
+  const AU = () => { const f = FB(); try { return f ? f.auth() : null; } catch (x) { return null; } };
+  const USER = () => { const a = AU(); return a && a.currentUser ? a.currentUser : null; };
+  const DB = () => { const f = FB(); try { return f ? f.firestore() : null; } catch (x) { return null; } };
+  const CID = () => (window.GEM_FIREBASE && window.GEM_FIREBASE.companyId) || 'main';
   const API = 'https://www.googleapis.com', SCOPE = 'https://www.googleapis.com/auth/drive.file', TK = 'gem_drive_tok', FK = 'gem_drive_folder';
   let tok = null, exp = 0, busy = false, last = '', timer = 0;
   try { const t = JSON.parse(sessionStorage.getItem(TK) || 'null'); if (t && t.exp > Date.now()) { tok = t.t; exp = t.exp; } } catch (x) { }
@@ -51,7 +57,7 @@ const Drive = (function () {
     const c = (x && x.code) || '';
     if (/popup-blocked/.test(c)) return 'The browser blocked the Google window. Allow pop-ups for this site and press Connect again. On a phone or in the installed app, add the OAuth client ID under Advanced below; it works more reliably there.';
     if (/popup-closed|cancelled-popup/.test(c)) return 'The Google window was closed before finishing. Press Connect again and choose your account.';
-    if (/user-mismatch/.test(c)) return 'Choose the same Google account you are signed in to the app with (' + ((auth.currentUser || {}).email || '') + ').';
+    if (/user-mismatch/.test(c)) return 'Choose the same Google account you are signed in to the app with (' + ((USER() || {}).email || '') + ').';
     if (/operation-not-supported|web-storage-unsupported/.test(c)) return 'This browser mode cannot open the Google window (private mode or an in-app browser). Open the app in Chrome or Safari, or add the OAuth client ID under Advanced below.';
     if (/unauthorized-domain/.test(c)) return 'This web address is not in Firebase → Authentication → Settings → Authorised domains. Add it there.';
     if (/network/.test(c)) return 'No connection to Google. Check the internet and try again.';
@@ -62,12 +68,12 @@ const Drive = (function () {
     try { const r = await fetch('https://www.googleapis.com/oauth2/v3/tokeninfo?access_token=' + encodeURIComponent(t), { cache: 'no-store' }); if (!r.ok) return true; const j = await r.json(); return String(j.scope || '').split(' ').some(s => /\/auth\/drive(\.file)?$/.test(s)); } catch (x) { return true; }
   }
   async function connect() {
-    if (typeof auth === 'undefined' || !auth || !auth.currentUser) throw new Error('Google Drive needs Google sign-in. Open the app online and sign in first (it does not work in "this device only" mode).');
-    const hint = auth.currentUser.email, cid = (cfg().clientId || '').trim(); let got;
+    if (!USER()) throw new Error('Google Drive needs Google sign-in. Open the app online and sign in first (it does not work in "this device only" mode).');
+    const hint = USER().email, cid = (cfg().clientId || '').trim(); let got;
     if (cid) got = await viaGis(cid, hint);
     else {
-      const p = new fb.auth.GoogleAuthProvider(); p.addScope(SCOPE); p.setCustomParameters({ login_hint: hint, prompt: 'consent' });
-      let r; try { r = await auth.currentUser.reauthenticateWithPopup(p); } catch (x) { throw new Error(ferr(x)); }
+      const p = new (FB().auth.GoogleAuthProvider)(); p.addScope(SCOPE); p.setCustomParameters({ login_hint: hint, prompt: 'consent' });
+      let r; try { r = await USER().reauthenticateWithPopup(p); } catch (x) { throw new Error(ferr(x)); }
       const t = r && r.credential && r.credential.accessToken; if (!t) throw new Error('Google did not give access. Try again and allow access to Google Drive.');
       got = { t, ms: 55 * 60000 };
     }
@@ -77,8 +83,8 @@ const Drive = (function () {
   /* step-by-step test: shows exactly which part fails */
   async function test(onStep) {
     const st = (ok, t, fix) => onStep && onStep({ ok, t, fix: fix || '' });
-    if (typeof auth === 'undefined' || !auth || !auth.currentUser) { st(false, 'Signed in with Google', 'Sign in with Google (not “this device only”).'); return false; }
-    st(true, 'Signed in as ' + auth.currentUser.email);
+    if (!USER()) { st(false, 'Signed in with Google', FB() ? 'The app is still connecting to Google. Wait until it shows Synced, then test again.' : 'Sign in with Google (not “this device only”).'); return false; }
+    st(true, 'Signed in as ' + USER().email);
     if (!live()) { try { await connect(); } catch (x) { st(false, 'Connect to Google Drive', x.message); return false; } }
     st(true, 'Google gave a Drive token (valid about ' + Math.max(1, Math.round((exp - Date.now()) / 60000)) + ' min)');
     let fid; try { fid = await folder(); st(true, 'Folder “Gem ERP Files” found or created'); } catch (x) { st(false, 'Open the Drive folder', /has not been used|disabled|accessNotConfigured/i.test(x.message) ? 'The Google Drive API is not enabled for this project. Open console.cloud.google.com → APIs & Services → Library → Google Drive API → Enable, wait 2 minutes, then test again.' : /insufficient|scope|permission/i.test(x.message) ? 'The token has no Drive permission. Press Connect and tick the Drive box on the Google screen.' : x.message); return false; }
@@ -146,10 +152,10 @@ const Drive = (function () {
   function schedule(ms) { clearTimeout(timer); if (on() && live()) timer = setTimeout(() => sweep(false), ms || 4000); }
   /* delete from Firebase the files that nothing refers to any more (after moving them to Drive) */
   async function freeFirebase() {
-    if (typeof db === 'undefined' || !db || typeof CID === 'undefined') throw new Error('Cloud storage is not active on this device.');
+    const db = DB(), cid = CID(); if (!db || !USER()) throw new Error('Cloud storage is not active on this device.');
     const used = new Set(); GemStore.keys().forEach(k => { try { GemSync.refsIn(GemStore.json(k)).forEach(h => used.add(h)); } catch (x) { } });
-    const idx = await db.collection(`companies/${CID}/mediaidx`).get(), dead = idx.docs.map(d => d.id).filter(h => !used.has(h)); let n = 0;
-    for (const h of dead) { const ch = await db.collection(`companies/${CID}/media`).where('h', '==', h).get(); for (let s = 0; s < ch.docs.length; s += 400) { const b = db.batch(); ch.docs.slice(s, s + 400).forEach(d => b.delete(d.ref)); await b.commit(); } await db.doc(`companies/${CID}/mediaidx/${h}`).delete(); n++; }
+    const idx = await db.collection(`companies/${cid}/mediaidx`).get(), dead = idx.docs.map(d => d.id).filter(h => !used.has(h)); let n = 0;
+    for (const h of dead) { const ch = await db.collection(`companies/${cid}/media`).where('h', '==', h).get(); for (let s = 0; s < ch.docs.length; s += 400) { const b = db.batch(); ch.docs.slice(s, s + 400).forEach(d => b.delete(d.ref)); await b.commit(); } await db.doc(`companies/${cid}/mediaidx/${h}`).delete(); n++; }
     return n;
   }
   async function open(v) { const p = parse(v); if (p) window.open(p.kind === 'img' ? viewUrl(p.id) : viewUrl(p.id), '_blank'); }
@@ -159,7 +165,7 @@ const Drive = (function () {
   function fix(root) { (root || document).querySelectorAll('img[src^="@d:"]').forEach(i => { const p = parse(i.getAttribute('src')); if (p) { i.setAttribute('data-d', i.getAttribute('src')); i.referrerPolicy = 'no-referrer'; i.src = thumb(p.id); } }); }
   new MutationObserver(() => fix()).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
   setInterval(() => { if (on() && live() && !busy && pending()) schedule(500); }, 60000);
-  return { is, parse, url, thumb, connect, test, upload, sweep, schedule, pending, freeFirebase, open, download, fix, live, on, targets, state: () => ({ live: live(), on: on(), err: last, busy, exp }), _setToken: t => setTok(t, 3600000) };
+  return { signedIn: () => !!USER(), is, parse, url, thumb, connect, test, upload, sweep, schedule, pending, freeFirebase, open, download, fix, live, on, targets, state: () => ({ live: live(), on: on(), err: last, busy, exp }), _setToken: t => setTok(t, 3600000) };
 })();
 window.Drive = Drive;
 
@@ -179,7 +185,7 @@ window.Drive = Drive;
 pages.storage = function () {
   const st = Drive.state(), cfg = D.drive || {}, pend = Drive.pending(), all = JSON.stringify(D), nd = (all.match(/"@d:[\w-]+/g) || []).length, nf = (all.match(/"@f:[a-z0-9-]+/g) || []).length;
   let mb = 0; try { Drive.targets().forEach(t => mb += t.v.length); } catch (x) { }
-  const local = typeof auth === 'undefined' || !auth || !auth.currentUser;
+  const local = !Drive.signedIn();
   return `<h1>File Storage</h1><div class="kp"><div class="k"><small>On Google Drive</small><b>${nd}</b></div><div class="k"><small>Waiting to move</small><b>${pend}</b></div><div class="k"><small>Still in Firebase</small><b>${nf}</b></div><div class="k"><small>Big files in this device’s data</small><b>${(mb * 0.75 / 1048576).toFixed(1)} MB</b></div></div>
   <div class="card"><h3>Google Drive</h3><p>${st.live ? '<b style="color:var(--g)">✔ Connected on this device</b> (for about an hour; reconnect when asked).' : local ? '<span class="m">Not available in “this device only” mode. Sign in with Google to use Drive.</span>' : '<b>Not connected on this device.</b>'}${st.err ? `<br><span class="bad">${e(st.err)}</span>` : ''}</p>
   <div class="bar"><button class="b1" onclick="driveConnect()">${st.live ? 'Reconnect' : 'Connect Google Drive'}</button><label><input type="checkbox" ${cfg.on ? 'checked' : ''} onchange="driveToggle(this.checked)"> Save new photos and files to Google Drive</label></div>
