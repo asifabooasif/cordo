@@ -48,3 +48,17 @@ html[data-density=compact] .favt{padding:10px 12px}
 .pm-list b.r{min-width:110px;text-align:right}
 .pm-entry b{color:var(--t)}
 .pm-leaf{font-weight:400;font-size:12px}
+
+/* Delete Data page (v4.5) */
+.wp-pre{cursor:pointer;margin:0;transition:border-color .15s,background .15s}
+.wp-pre:hover{border-color:var(--ac)}
+.wp-pre.on{border-color:#c62828;background:rgba(198,40,40,.07)}
+.wp-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.wp-dot{width:16px;height:16px;border-radius:50%;border:2px solid var(--bd);flex:none}
+.wp-pre.on .wp-dot{border-color:#c62828;background:radial-gradient(circle,#c62828 45%,transparent 50%)}
+label.wp-ck{display:flex!important;align-items:center;gap:8px;margin:6px 0;font-weight:400}
+label.wp-ck input{width:auto!important;margin:0;flex:none}
+.wp-del{background:#c62828!important;background-image:none!important;border-color:#c62828!important;color:#fff!important;font-weight:600}
+.wp-del:disabled{opacity:.45}
+.wp-warn{border-color:#c62828!important;background:rgba(198,40,40,.06)}
+label.wp-ck input{min-width:0!important;max-width:18px}.bar label.wp-ck{flex:none;width:auto!important}
