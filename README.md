@@ -3,6 +3,14 @@
 Stock, purchases, sales, memo, cutting jobs, cash book, reports and now cloud sync for a gem business.
 Runs in the browser, works offline, installs on a phone. No build step.
 
+## Version 4.2: cheque ledgers, one Investors list, tab access, compact
+
+- **Cheques follow the Tally Prime way**: received cheque = Dr *Cheques in hand* / Cr customer at once (invoice settled); clearing = Dr Bank / Cr Cheques in hand; returned or cancelled = the first entry is reversed and the amount is due again (bank charge optional, recoverable from the customer). Issued cheques use the *Cheques issued (PDC)* ledger the same way. Method = Cheque shows only the cheque fields. Old uncleared cheques are migrated once.
+- **Partners and Investors are now one list**: Investors. Existing partners become investors (their stone shares keep working: Investors → Stone shares).
+- **Tab access**: Team & Access → Tabs they can open (per person); role defaults still apply with no list.
+- **Compact** layout is the default (switch on Favourites or the user menu). **Search** is on every drop-down.
+- 42 accounting checks.
+
 ## Version 4.1: lots, investor funding, searchable pick-lists, post-dated cheques
 
 New: `js/modules/lots.js`, `js/modules/pick.js`. Rewritten: `cheques.js`. Changed: `acct.js` (lot funding, investor profit share, `lotReport`), `stock.js`, `purchases.js`, `partners.js`, `financial.js`, `proof.js`, `vouchers.js`, `banks.js`, `finder.js`, `sales.js`/`memo.js`/`quotes.js` (lot shown in stone lists), `index.html`, `menu.js`, `access.js`, `coach.js`.

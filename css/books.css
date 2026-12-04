@@ -18,3 +18,22 @@
 .pkbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px}
 .pkbar .pkq{flex:1;min-width:150px}
 .lotrow input,.lotrow select{width:100%}
+
+/* searchable boxes look like a search field with an arrow */
+.pk-in{padding-right:26px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23999' stroke-width='3'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 9px center;cursor:text}
+.pk.open .pk-in{border-color:var(--ac,#6c7bff)}
+/* compact system */
+html[data-density=compact]{font-size:13px}
+html[data-density=compact] h1{font-size:20px;margin:6px 0 10px}
+html[data-density=compact] h3{font-size:14.5px;margin:0 0 6px}
+html[data-density=compact] .card{padding:10px 12px;margin-bottom:10px}
+html[data-density=compact] .kp{gap:8px}
+html[data-density=compact] .k{padding:8px 11px}
+html[data-density=compact] .k b{font-size:17px}
+html[data-density=compact] .bar{gap:6px;margin-bottom:8px}
+html[data-density=compact] button,html[data-density=compact] input,html[data-density=compact] select{padding:5px 9px;font-size:12.5px}
+html[data-density=compact] td,html[data-density=compact] th{padding:4px 7px}
+html[data-density=compact] .mi{padding:6px 9px;font-size:13px}
+html[data-density=compact] .ctip{margin:2px 0 8px;padding:5px 10px;font-size:12.5px}
+html[data-density=compact] dialog .g{gap:8px}
+html[data-density=compact] .favt{padding:10px 12px}

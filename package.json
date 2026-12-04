@@ -1,6 +1,6 @@
 {
   "name": "gem-erp",
-  "version": "4.1.0",
+  "version": "4.2.0",
   "private": true,
   "description": "Gem business ERP: static web app, no build step.",
   "scripts": {
