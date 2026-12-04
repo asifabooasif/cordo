@@ -12,6 +12,7 @@
    Setup in Google Cloud (once): enable the "Google Drive API" for the Firebase project and add the scope drive.file to the
    OAuth consent screen. */
 const Drive = (function () {
+  const fbAuth = () => { try { return (typeof Cloud !== 'undefined' && Cloud.auth) || null; } catch (x) { return null; } };
   const API = 'https://www.googleapis.com', SCOPE = 'https://www.googleapis.com/auth/drive.file', TK = 'gem_drive_tok', FK = 'gem_drive_folder';
   let tok = null, exp = 0, busy = false, last = '', timer = 0;
   try { const t = JSON.parse(sessionStorage.getItem(TK) || 'null'); if (t && t.exp > Date.now()) { tok = t.t; exp = t.exp; } } catch (x) { }
@@ -27,7 +28,8 @@ const Drive = (function () {
   const setTok = (t, ms) => { tok = t; exp = Date.now() + (ms || 55 * 60000); try { sessionStorage.setItem(TK, JSON.stringify({ t, exp })); } catch (x) { } };
 
   async function connect() {
-    if (typeof auth === 'undefined' || !auth || !auth.currentUser) throw new Error('Google Drive needs Google sign-in. Open the app online and sign in first (it does not work in "this device only" mode).');
+    const auth = fbAuth(), fb = typeof Cloud !== 'undefined' ? Cloud.fb : null;
+    if (!auth || !auth.currentUser || !fb) throw new Error('Google Drive needs Google sign-in. Open the app online and sign in first (it does not work in "this device only" mode).');
     const p = new fb.auth.GoogleAuthProvider(); p.addScope(SCOPE); p.setCustomParameters({ login_hint: auth.currentUser.email });
     const r = await auth.currentUser.reauthenticateWithPopup(p), t = r && r.credential && r.credential.accessToken;
     if (!t) throw new Error('Google did not give access. Try again and allow access to Google Drive.');
@@ -126,7 +128,7 @@ window.Drive = Drive;
 pages.storage = function () {
   const st = Drive.state(), cfg = D.drive || {}, pend = Drive.pending(), all = JSON.stringify(D), nd = (all.match(/"@d:[\w-]+/g) || []).length, nf = (all.match(/"@f:[a-z0-9-]+/g) || []).length;
   let mb = 0; try { Drive.targets().forEach(t => mb += t.v.length); } catch (x) { }
-  const local = typeof auth === 'undefined' || !auth || !auth.currentUser;
+  const _a = fbAuth(), local = !_a || !_a.currentUser;
   return `<h1>File Storage</h1><div class="kp"><div class="k"><small>On Google Drive</small><b>${nd}</b></div><div class="k"><small>Waiting to move</small><b>${pend}</b></div><div class="k"><small>Still in Firebase</small><b>${nf}</b></div><div class="k"><small>Big files in this device’s data</small><b>${(mb * 0.75 / 1048576).toFixed(1)} MB</b></div></div>
   <div class="card"><h3>Google Drive</h3><p>${st.live ? '<b style="color:var(--g)">✔ Connected on this device</b> (for about an hour; reconnect when asked).' : local ? '<span class="m">Not available in “this device only” mode. Sign in with Google to use Drive.</span>' : '<b>Not connected on this device.</b>'}${st.err ? `<br><span class="bad">${e(st.err)}</span>` : ''}</p>
   <div class="bar"><button class="b1" onclick="driveConnect()">${st.live ? 'Reconnect' : 'Connect Google Drive'}</button><label><input type="checkbox" ${cfg.on ? 'checked' : ''} onchange="driveToggle(this.checked)"> Save new photos and files to Google Drive</label></div>
