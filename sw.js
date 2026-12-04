@@ -1,7 +1,7 @@
 /* Gem ERP service worker.
    Makes the app open offline. VERSION and ASSETS are rewritten by tools/stamp-sw.js,
    so every change to a file gives a new cache and users get the update banner. */
-const VERSION = 'gem-erp-drivefix-2';
+const VERSION = 'gem-erp-04c3f242d3';
 /* ASSETS:BEGIN */
 const ASSETS = [
   './',
@@ -90,6 +90,7 @@ const ASSETS = [
   'js/modules/parties.js',
   'js/modules/partners.js',
   'js/modules/paycal.js',
+  'js/modules/paymethod.js',
   'js/modules/people.js',
   'js/modules/period.js',
   'js/modules/pick.js',
@@ -164,7 +165,10 @@ self.addEventListener('fetch', e => {
     return;
   }
 
-  // Fonts and other outside files: saved copy first, then network.
+  // Outside files: only the Firebase library and fonts are kept offline. Google sign-in, Google Drive, Firestore and
+  // every other API call go straight to the network untouched (caching them broke the Drive connection: stale folder
+  // look-ups, stale token checks and long-poll channels served from the cache).
+  if (!/^(www\.gstatic\.com|fonts\.gstatic\.com|fonts\.googleapis\.com)$/.test(url.hostname) || (url.hostname === 'www.gstatic.com' && !/^\/firebasejs\//.test(url.pathname))) return;
   e.respondWith(
     caches.open(RUNTIME).then(c =>
       c.match(req).then(hit => hit || fetch(req).then(res => {

@@ -51,7 +51,7 @@
     ['cap', "Owner's Capital Account", 'cap'], ['stock', 'Stock-in-hand (gems)', 'stk'], ['sales', 'Sales', 'sal'], ['salesret', 'Sales returns', 'sal'],
     ['cogs', 'Cost of stones sold', 'cogs'], ['discall', 'Discount allowed', 'iexp'], ['landedwo', 'Landed cost written off', 'iexp'],
     ['pshare', "Partners' profit share", 'iexp'], ['invprofit', "Investors' profit share (lots)", 'iexp'], ['pcap', "Partners' capital share settled", 'cap'], ['invdist', 'Profit distributed to investors', 'cap'],
-    ['cashdiff', 'Cash short and excess', 'iexp'], ['pdcin', 'Cheques in hand (PDC received)', 'pdc'], ['pdcout', 'Cheques issued (PDC payable)', 'pdcl'], ['susp', 'Suspense Account', 'sus']
+    ['cashdiff', 'Cash short and excess', 'iexp'], ['pdcin', 'Cheques in hand (PDC received)', 'pdc'], ['pdcout', 'Cheques issued (PDC payable)', 'pdcl'], ['exppay', 'Outstanding expenses (returned cheques)', 'cl'], ['susp', 'Suspense Account', 'sus']
   ];
 
   function ledgers(D) {
@@ -87,6 +87,7 @@
   const docKind = d => d.items ? 'sales' : (d.stone || d.lotId) ? 'purchases' : 'jobs';
   function settleCheque(D, c) {
     let left = r2(c.amt); const out = [];
+    if (!c.party) { c.settled = []; c.onacct = 0; c.v2 = true; return out; }
     const take = (d, cap) => { const p = Math.min(docDue(d), cap == null ? left : Math.min(cap, left)); if (p > 0.004) { d.paid = r2((d.paid || 0) + p); left = r2(left - p); out.push({ kind: docKind(d), id: d.id, amt: p }); } };
     (c.links || []).forEach(l => { const d = (D[l.kind] || []).find(x => x.id === l.id); if (d && left > 0) take(d, l.amt); });
     const docs = (c.type === 'Received' ? (D.sales || []) : (D.purchases || []).concat(D.jobs || [])).filter(x => x.party === c.party && docDue(x) > 0.004).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
@@ -239,14 +240,30 @@
 
     /* cheques (Tally-style post-dated cheque handling): the moment a cheque is received the customer's balance falls and
        'Cheques in hand' rises; the moment one is issued the supplier's balance falls and 'Cheques issued' rises. The bank
-       moves only when the cheque clears (a cash-book line). A returned or cancelled cheque reverses the first entry. */
+       moves only when the cheque clears (a cash-book line). A returned or cancelled cheque reverses the first entry.
+       Our own cheque: drawn on one of our bank accounts (c.acct), from a cheque book. It may pay a party (c.party) or any
+       other ledger such as an expense or landed cost (c.led).
+       Endorsed cheque: a customer's cheque in hand passed on to pay someone. It is an Issued record with c.endorse = the
+       received cheque. Entry: Dr payee / Cr Cheques in hand; the bank never moves. If it bounces both entries reverse:
+       the customer owes again and the payee is owed again. If the payee gives it back, only the endorsement reverses and
+       the cheque is in hand again. */
+    const payee = c => c.party ? pl(c.party) : c.led ? (LM[c.led] ? c.led : /^x:/.test(c.led) ? xl(c.led.slice(2)) : /^i:/.test(c.led) ? il(c.led.slice(2)) : 'susp') : 'susp';
+    const owed = c => c.party ? pl(c.party) : 'exppay';
     (D.chq || []).forEach(c => {
-      if (!c.v2) return;
-      const In = c.type === 'Received', pdc = In ? 'pdcin' : 'pdcout', nm = (parties[c.party] || {}).name || '?', d0 = c.recvDate || c.date;
-      add({ id: 'ck:' + c.id, date: d0, type: In ? 'Receipt' : 'Payment', no: c.vno || '', narr: 'Cheque ' + c.no + (In ? ' received from ' : ' issued to ') + nm + ' (dated ' + c.date + ')', src: { k: 'chq', id: c.id }, party: c.party,
-        lines: In ? [{ l: pdc, dr: c.amt }, { l: pl(c.party), cr: c.amt }] : [{ l: pl(c.party), dr: c.amt }, { l: pdc, cr: c.amt }] });
-      if (c.status === 'Returned' || c.status === 'Cancelled') add({ id: 'ckr:' + c.id, date: c.retDate || c.cancelDate || d0, type: 'Journal', no: 'CR-' + c.no, narr: 'Cheque ' + c.no + (c.status === 'Returned' ? ' returned by the bank' : ' cancelled') + ' - entry reversed', src: { k: 'chq', id: c.id }, party: c.party,
-        lines: In ? [{ l: pl(c.party), dr: c.amt }, { l: pdc, cr: c.amt }] : [{ l: pdc, dr: c.amt }, { l: pl(c.party), cr: c.amt }] });
+      if (!c.v2 || c.voidAll) return;
+      const In = c.type === 'Received', pdc = In ? 'pdcin' : c.endorse ? 'pdcin' : 'pdcout', d0 = c.recvDate || c.date;
+      const nm = c.party ? (parties[c.party] || {}).name || '?' : c.payee || (LM[payee(c)] || {}).name || '?';
+      const src = c.endorse ? cMap[c.endorse] : null;
+      const narr = In ? 'Cheque ' + c.no + ' received from ' + nm + ' (dated ' + c.date + ')'
+        : c.endorse ? 'Customer cheque ' + c.no + (src && parties[src.party] ? ' of ' + parties[src.party].name : '') + ' endorsed to ' + nm + ' (dated ' + c.date + ')'
+          : 'Cheque ' + c.no + ' issued to ' + nm + (c.acct ? ' on ' + c.acct : '') + ' (dated ' + c.date + ')';
+      add({ id: 'ck:' + c.id, date: d0, type: In ? 'Receipt' : 'Payment', no: c.vno || '', narr, src: { k: 'chq', id: c.id }, party: c.party,
+        lines: In ? [{ l: pdc, dr: c.amt }, { l: pl(c.party), cr: c.amt }] : [{ l: payee(c), dr: c.amt }, { l: pdc, cr: c.amt }] });
+      if (c.status === 'Returned' || c.status === 'Cancelled') {
+        const why = c.status === 'Returned' ? (c.endorse ? ' returned unpaid to ' + nm : ' returned by the bank') : c.endorse ? ' given back by ' + nm : ' cancelled';
+        add({ id: 'ckr:' + c.id, date: c.retDate || c.cancelDate || d0, type: 'Journal', no: 'CR-' + c.no, narr: 'Cheque ' + c.no + why + ' - entry reversed', src: { k: 'chq', id: c.id }, party: c.party,
+          lines: In ? [{ l: pl(c.party), dr: c.amt }, { l: pdc, cr: c.amt }] : [{ l: pdc, dr: c.amt }, { l: owed(c), cr: c.amt }] });
+      }
     });
 
     /* cash book lines: every one is a Receipt, Payment or Contra with its other side found from the document it belongs to */
@@ -395,7 +412,7 @@
     const lotBad = [];
     (D.lots || []).forEach(l => { const pc = sum((D.purchases || []).filter(p => p.lotId === l.id), p => (p.orig != null ? p.orig : p.cost)); if (Math.abs(pc - (l.cost || 0)) > tol) lotBad.push(l.no + ': lot cost ' + r2(l.cost) + ', purchases ' + r2(pc)); const f = sum(l.fund || [], x => x.pct || 0); if (f > 100.01) lotBad.push(l.no + ': investor profit shares add to ' + f + '%'); });
     R.push({ name: 'Lots: lot cost = its purchases, investor profit shares within 100%', exp: 0, act: lotBad.length, d: lotBad.length, st: lotBad.length ? 'bad' : 'ok', items: lotBad, hint: '', money: false });
-    const pend = t => r2(sum((D.chq || []).filter(c => c.v2 && c.status === 'Pending' && c.type === t), c => c.amt));
+    const pend = t => r2(sum((D.chq || []).filter(c => c.v2 && !c.voidAll && c.status === 'Pending' && c.type === t && !c.endorse), c => c.amt));
     add('Cheques in hand ledger = received cheques not yet cleared', pend('Received'), (M.pdcin || { bal: 0 }).bal, { hint: 'Every received cheque is held here until the bank clears it. A returned cheque is taken out again.' });
     add('Cheques issued ledger = issued cheques not yet cleared', pend('Issued'), -(M.pdcout || { bal: 0 }).bal, { hint: 'Every issued cheque is owed to the bank here until it clears.' });
     const gone = J.ledgers.filter(l => l.gone && Math.abs((M[l.id] || { bal: 0 }).bal) >= .5).map(l => l.name + ' has a balance but the party was deleted');
@@ -417,13 +434,31 @@
         const rel = cost > 0 ? Math.min(f.amt, f.amt / cost * sc) : 0, pf = (f.pct || 0) / 100 * profit;
         /* what was paid to this investor for the lot, split into profit and capital. A payment with no label goes to profit first. */
         const L = (D.cash || []).filter(c => c.lot === l.id && c.ref === f.inv && !c.fund), sg = c => c.type === 'Out' ? c.amt : -c.amt;
-        const pP = sum(L.filter(c => c.part === 'profit'), sg), pC = sum(L.filter(c => c.part === 'capital'), sg), pU = sum(L.filter(c => c.part !== 'profit' && c.part !== 'capital'), sg);
+        /* cheques to the investor (our own or a customer's endorsed) count as paid from the day they are given, until returned */
+        const K = [].concat(...(D.chq || []).filter(c => c.type === 'Issued' && c.party === f.inv && !c.voidAll && c.status !== 'Returned' && c.status !== 'Cancelled').map(c => (c.alloc || []).filter(a => a.lot === l.id)));
+        const pP = sum(L.filter(c => c.part === 'profit'), sg) + sum(K.filter(a => a.part === 'profit'), a => a.amt), pC = sum(L.filter(c => c.part === 'capital'), sg) + sum(K.filter(a => a.part === 'capital'), a => a.amt), pU = sum(L.filter(c => c.part !== 'profit' && c.part !== 'capital'), sg) + sum(K.filter(a => a.part !== 'profit' && a.part !== 'capital'), a => a.amt);
         const profitTarget = Math.max(0, pf), capTarget = rel + Math.min(0, pf), useP = Math.min(pU, Math.max(0, profitTarget - pP)), profitPaid = pP + useP, capitalPaid = pC + (pU - useP), paid = pP + pC + pU;
         return { f, party: f.inv, funded: f.amt, pct: f.pct || 0, released: r2(rel), profit: r2(pf), paid: r2(paid), profitPaid: r2(profitPaid), capitalPaid: r2(capitalPaid), profitDue: r2(profitTarget - profitPaid), capitalDue: r2(capTarget - capitalPaid), due: r2(rel + pf - paid), owed: r2(f.amt + pf - paid) };
       });
       const invAmt = sum(inv, x => x.funded), invPct = sum(inv, x => x.pct);
       return { lot: l, cost: r2(cost), stones: st.length, sold: n, revenue: r2(rev), soldCost: r2(sc), stock: r2(stock), profit, invFunded: r2(invAmt), coFunded: r2(cost - invAmt), coPct: r2(100 - invPct), coProfit: r2(profit * (100 - invPct) / 100), inv };
     });
+  }
+
+  /* cheque books: our own cheque leaves on one bank account. A leaf is used once a cheque with that number is written on
+     the account (even if it is later cancelled), or when it is marked spoiled. */
+  const leafKey = n => String(n || '').replace(/\D/g, '');
+  function leaves(D, b) {
+    const a = +leafKey(b.from), z = +leafKey(b.to), w = String(b.from || '').length, out = [];
+    if (!(z >= a) || z - a > 2000) return { list: out, used: 0, spoiled: 0, free: 0, next: '' };
+    const mine = (D.chq || []).filter(c => c.type === 'Issued' && !c.endorse && c.acct === b.acct), sp = new Set((b.spoiled || []).map(x => +leafKey(x.no)));
+    for (let i = a; i <= z; i++) { const no = String(i).padStart(w, '0'), c = mine.find(x => +leafKey(x.no) === i && leafKey(x.no) !== ''); out.push({ no, c: c || null, spoiled: sp.has(i) ? (b.spoiled || []).find(x => +leafKey(x.no) === i) : null }); }
+    const used = out.filter(x => x.c).length, spoiled = out.filter(x => !x.c && x.spoiled).length, fr = out.filter(x => !x.c && !x.spoiled);
+    return { list: out, used, spoiled, free: fr.length, next: fr.length ? fr[0].no : '' };
+  }
+  function nextLeaf(D, acct) {
+    for (const b of (D.chqbooks || []).filter(x => x.acct === acct && !x.closed)) { const L = leaves(D, b); if (L.next) return { book: b, no: L.next, left: L.free }; }
+    return null;
   }
 
   /* validates a hand-typed journal. Returns '' when fine, otherwise the reason. */
@@ -439,6 +474,6 @@
     return '';
   }
 
-  g.GemAcct = { settleCheque, unsettleCheque, docDue, lotReport, GROUPS, DEF_EXP, DEF_INC, build, book, balances, trial, finals, check, validJournal, stamp, migrate, nextNo, ledgers, allGroups, groupBal, descendants, acList, expCats, incCats, isDebitNature, r2, saleTotal, acctGroup, partyGroup };
+  g.GemAcct = { leaves, nextLeaf, settleCheque, unsettleCheque, docDue, lotReport, GROUPS, DEF_EXP, DEF_INC, build, book, balances, trial, finals, check, validJournal, stamp, migrate, nextNo, ledgers, allGroups, groupBal, descendants, acList, expCats, incCats, isDebitNature, r2, saleTotal, acctGroup, partyGroup };
   if (typeof module !== 'undefined') module.exports = g.GemAcct;
 })(typeof window !== 'undefined' ? window : globalThis);

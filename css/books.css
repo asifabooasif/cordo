@@ -37,3 +37,14 @@ html[data-density=compact] .mi{padding:6px 9px;font-size:13px}
 html[data-density=compact] .ctip{margin:2px 0 8px;padding:5px 10px;font-size:12.5px}
 html[data-density=compact] dialog .g{gap:8px}
 html[data-density=compact] .favt{padding:10px 12px}
+
+/* payment method (v4.4): cash / our cheque / customer cheque */
+.pm{border:1px solid var(--bd);border-radius:12px;padding:10px 12px;margin-top:12px;background:var(--s)}
+.pm-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.pm-t{flex:1 1 150px;border:1px solid var(--bd);background:var(--s2);border-radius:10px;padding:8px 10px;font-weight:600;color:var(--t3);cursor:pointer}
+.pm-t.on{background:var(--acs);border-color:var(--ac);color:var(--ac)}
+.pm .pm-q{width:100%;margin-bottom:6px}
+.pm-list div{cursor:pointer}.pm-list div:has(input:checked){background:var(--acs)}
+.pm-list b.r{min-width:110px;text-align:right}
+.pm-entry b{color:var(--t)}
+.pm-leaf{font-weight:400;font-size:12px}

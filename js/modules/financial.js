@@ -2,7 +2,7 @@
    Financial reports. */
 pages.finrep=function(){return finHtml()};
 window.FR=window.FR||{rep:'pl',per:'month',from:'',to:'',grp:''};
-const frPdc=t=>Math.round((D.chq||[]).filter(c=>c.v2&&c.status=='Pending'&&c.type==t).reduce((a,c)=>a+c.amt,0)*100)/100;
+const frPdc=t=>Math.round((D.chq||[]).filter(c=>c.v2&&!c.voidAll&&c.status=='Pending'&&c.type==t&&!c.endorse).reduce((a,c)=>a+c.amt,0)*100)/100;
 const frFund=z=>{const l=lotById(z.lotId);return l&&(l.fund||[]).length?'Company + investors':'Company only'},frInvOwed=()=>{const J=GemAcct.build(D),M=GemAcct.balances(J);return Math.round(-GemAcct.groupBal(J,M,'invcap')*100)/100};
 const FRG={stock:[['lot','Lot'],['fund','Funded by'],['type','Gem type'],['shape','Shape'],['color','Colour'],['origin','Origin'],['treatment','Treatment'],['lab','Laboratory'],['status','Status'],['supplier','Supplier'],['band','Price band']],
 sales:[['customer','Customer'],['lot','Lot'],['fund','Funded by'],['type','Gem type'],['shape','Shape'],['color','Colour'],['origin','Origin'],['treatment','Treatment'],['month','Month']],

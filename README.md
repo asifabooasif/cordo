@@ -3,6 +3,15 @@
 Stock, purchases, sales, memo, cutting jobs, cash book, reports and now cloud sync for a gem business.
 Runs in the browser, works offline, installs on a phone. No build step.
 
+## Version 4.4: pay by our cheque or a customer's cheque, everywhere; cheque books; Drive connection fixed
+
+- **One payment method everywhere money goes out** (supplier payment on a purchase or cutting job, lot Pay supplier, Payment voucher F5, company expenses, expenses linked to a purchase, investor payouts, partner payments, and the Buy lot / single form): **Cash / bank transfer**, **Our cheque** (drawn on one of our bank accounts; the next leaf of its cheque book is filled in; post-dated allowed) or **Customer cheque in hand** (tick one or more received cheques to pass on).
+- **Accounting (Tally Prime way)**: our cheque = Dr payee / Cr Cheques issued (PDC) now, Dr PDC / Cr Bank when it clears. Customer cheque passed on (endorsed) = Dr payee / Cr Cheques in hand; the bank never moves. If a passed-on cheque **bounces**, both reverse: the customer owes again (their invoice is due again) and the payee is owed again. If the payee **gives it back**, it is in hand again. An expense cheque that is returned leaves the expense as **Outstanding expenses** (new ledger under Current Liabilities), or can be removed with the expense if it was written by mistake. Investor cheques count as paid on the lot at once, profit and capital separately.
+- **Cheque books** (Cheques → Cheque books): leaves per bank account, next free leaf, used / spoiled / free, low-leaf warning, leaf list.
+- **Cheque desk**: “Outgoing · our cheque” and “Outgoing · customer cheque” rows, Paid / Bounced / Given back actions, a filter for passed-on cheques, and bank projections that leave out cheques that never touch our bank.
+- **Google Drive**: the service worker no longer caches Google API calls (this broke the connection); Connect checks that the Drive box was ticked on Google's screen; optional OAuth Web client ID for phones and the installed app; **Test the connection** shows each step and what to fix.
+- 53 accounting checks.
+
 ## Version 4.3: exact investor payouts, Google Drive file storage
 
 - **Pay investors exactly**: Investors → Pay… (or Pay profit / Pay… on a lot). Per lot it shows profit share, profit paid, profit due, capital released, capital paid, capital due, and fills the amounts for "Profit only", "Capital released only" or "Everything due now". Profit and capital are posted as separate lines of one voucher, so the lot shows exactly what was paid and what is left. Paying more than due is refused unless you allow an advance.

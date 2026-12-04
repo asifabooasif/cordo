@@ -26,16 +26,69 @@ const Drive = (function () {
   const url = v => { const p = parse(v); return p ? (p.kind === 'img' ? thumb(p.id) : viewUrl(p.id)) : v; };
   const setTok = (t, ms) => { tok = t; exp = Date.now() + (ms || 55 * 60000); try { sessionStorage.setItem(TK, JSON.stringify({ t, exp })); } catch (x) { } };
 
+  /* Two ways to get a Drive token:
+     1. Google Identity Services with your OAuth Web client ID (File Storage → Advanced). Works in the installed app and
+        on phones, and reconnecting later needs only one tap.
+     2. Without a client ID: Firebase re-authentication popup with the Drive scope.
+     Either way the token is checked: Google lets people untick the Drive box on its consent screen, which gives a token
+     that cannot touch Drive. That was the usual reason "Connect" seemed to work but nothing moved. */
+  const GIS = 'https://accounts.google.com/gsi/client';
+  let gisP = null;
+  const loadGis = () => gisP || (gisP = new Promise((res, rej) => { if (window.google && google.accounts && google.accounts.oauth2) return res(); const s = document.createElement('script'); s.src = GIS; s.async = true; s.onload = () => res(); s.onerror = () => { gisP = null; rej(new Error('Could not load Google sign-in (accounts.google.com). Check the internet connection, or an ad blocker.')); }; document.head.appendChild(s); }));
+  function viaGis(id, hint) {
+    return loadGis().then(() => new Promise((res, rej) => {
+      const c = google.accounts.oauth2.initTokenClient({ client_id: id, scope: SCOPE, include_granted_scopes: true, login_hint: hint || undefined, prompt: '',
+        callback: r => { if (r && r.access_token) res({ t: r.access_token, ms: (+r.expires_in || 3600) * 1000 }); else rej(new Error(gerr(r && r.error, r && r.error_description))); },
+        error_callback: r => rej(new Error(gerr(r && r.type, r && r.message))) });
+      c.requestAccessToken();
+    }));
+  }
+  function gerr(code, msg) {
+    const m = { popup_closed: 'The Google window was closed before finishing.', popup_failed_to_open: 'The browser blocked the Google window. Allow pop-ups for this site and press Connect again.', access_denied: 'Access to Google Drive was not allowed.', invalid_client: 'The OAuth client ID is wrong. Copy the Web client ID again (see Advanced below).', redirect_uri_mismatch: 'This web address is not allowed for the OAuth client. Add it under Authorised JavaScript origins (see Advanced below).' };
+    return m[code] || ('Google sign-in: ' + (msg || code || 'unknown error'));
+  }
+  function ferr(x) {
+    const c = (x && x.code) || '';
+    if (/popup-blocked/.test(c)) return 'The browser blocked the Google window. Allow pop-ups for this site and press Connect again. On a phone or in the installed app, add the OAuth client ID under Advanced below; it works more reliably there.';
+    if (/popup-closed|cancelled-popup/.test(c)) return 'The Google window was closed before finishing. Press Connect again and choose your account.';
+    if (/user-mismatch/.test(c)) return 'Choose the same Google account you are signed in to the app with (' + ((auth.currentUser || {}).email || '') + ').';
+    if (/operation-not-supported|web-storage-unsupported/.test(c)) return 'This browser mode cannot open the Google window (private mode or an in-app browser). Open the app in Chrome or Safari, or add the OAuth client ID under Advanced below.';
+    if (/unauthorized-domain/.test(c)) return 'This web address is not in Firebase → Authentication → Settings → Authorised domains. Add it there.';
+    if (/network/.test(c)) return 'No connection to Google. Check the internet and try again.';
+    return (x && x.message) || String(x);
+  }
+  /* is the token allowed to use Drive? */
+  async function scopeOk(t) {
+    try { const r = await fetch('https://www.googleapis.com/oauth2/v3/tokeninfo?access_token=' + encodeURIComponent(t), { cache: 'no-store' }); if (!r.ok) return true; const j = await r.json(); return String(j.scope || '').split(' ').some(s => /\/auth\/drive(\.file)?$/.test(s)); } catch (x) { return true; }
+  }
   async function connect() {
     if (typeof auth === 'undefined' || !auth || !auth.currentUser) throw new Error('Google Drive needs Google sign-in. Open the app online and sign in first (it does not work in "this device only" mode).');
-    const p = new fb.auth.GoogleAuthProvider(); p.addScope(SCOPE); p.setCustomParameters({ login_hint: auth.currentUser.email });
-    const r = await auth.currentUser.reauthenticateWithPopup(p), t = r && r.credential && r.credential.accessToken;
-    if (!t) throw new Error('Google did not give access. Try again and allow access to Google Drive.');
-    setTok(t); last = ''; return t;
+    const hint = auth.currentUser.email, cid = (cfg().clientId || '').trim(); let got;
+    if (cid) got = await viaGis(cid, hint);
+    else {
+      const p = new fb.auth.GoogleAuthProvider(); p.addScope(SCOPE); p.setCustomParameters({ login_hint: hint, prompt: 'consent' });
+      let r; try { r = await auth.currentUser.reauthenticateWithPopup(p); } catch (x) { throw new Error(ferr(x)); }
+      const t = r && r.credential && r.credential.accessToken; if (!t) throw new Error('Google did not give access. Try again and allow access to Google Drive.');
+      got = { t, ms: 55 * 60000 };
+    }
+    if (!(await scopeOk(got.t))) throw new Error('Google Drive access was not ticked. Press Connect again and, on the Google screen, TICK the box “See, edit, create and delete only the specific Google Drive files that you use with this app”.');
+    setTok(got.t, Math.min(got.ms, 3600000) - 60000); last = ''; return got.t;
+  }
+  /* step-by-step test: shows exactly which part fails */
+  async function test(onStep) {
+    const st = (ok, t, fix) => onStep && onStep({ ok, t, fix: fix || '' });
+    if (typeof auth === 'undefined' || !auth || !auth.currentUser) { st(false, 'Signed in with Google', 'Sign in with Google (not “this device only”).'); return false; }
+    st(true, 'Signed in as ' + auth.currentUser.email);
+    if (!live()) { try { await connect(); } catch (x) { st(false, 'Connect to Google Drive', x.message); return false; } }
+    st(true, 'Google gave a Drive token (valid about ' + Math.max(1, Math.round((exp - Date.now()) / 60000)) + ' min)');
+    let fid; try { fid = await folder(); st(true, 'Folder “Gem ERP Files” found or created'); } catch (x) { st(false, 'Open the Drive folder', /has not been used|disabled|accessNotConfigured/i.test(x.message) ? 'The Google Drive API is not enabled for this project. Open console.cloud.google.com → APIs & Services → Library → Google Drive API → Enable, wait 2 minutes, then test again.' : /insufficient|scope|permission/i.test(x.message) ? 'The token has no Drive permission. Press Connect and tick the Drive box on the Google screen.' : x.message); return false; }
+    let id; try { id = await upload(new Blob(['Gem ERP test ' + new Date().toISOString()], { type: 'text/plain' }), 'gem-erp-test.txt'); st(true, 'Test file uploaded and shared by link'); } catch (x) { st(false, 'Upload a test file', x.message); return false; }
+    try { await api('/drive/v3/files/' + id, { method: 'DELETE' }); st(true, 'Test file removed'); } catch (x) { st(true, 'Test file left in the folder (could not delete: ' + x.message + ')'); }
+    void fid; return true;
   }
   async function api(path, o) {
     if (!live()) throw new Error('Google Drive is not connected on this device.');
-    o = o || {}; const r = await fetch(path.startsWith('http') ? path : API + path, { ...o, headers: { Authorization: 'Bearer ' + tok, ...(o.headers || {}) } });
+    o = o || {}; const r = await fetch(path.startsWith('http') ? path : API + path, { cache: 'no-store', ...o, headers: { Authorization: 'Bearer ' + tok, ...(o.headers || {}) } });
     if (r.status === 401) { tok = null; try { sessionStorage.removeItem(TK); } catch (x) { } throw new Error('Google Drive access expired. Press Connect again.'); }
     if (!r.ok) { let m = ''; try { m = (await r.json()).error.message; } catch (x) { } throw new Error('Google Drive: ' + (m || r.status)); }
     return r.status === 204 ? null : r.json();
@@ -106,7 +159,7 @@ const Drive = (function () {
   function fix(root) { (root || document).querySelectorAll('img[src^="@d:"]').forEach(i => { const p = parse(i.getAttribute('src')); if (p) { i.setAttribute('data-d', i.getAttribute('src')); i.referrerPolicy = 'no-referrer'; i.src = thumb(p.id); } }); }
   new MutationObserver(() => fix()).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
   setInterval(() => { if (on() && live() && !busy && pending()) schedule(500); }, 60000);
-  return { is, parse, url, thumb, connect, upload, sweep, schedule, pending, freeFirebase, open, download, fix, live, on, targets, state: () => ({ live: live(), on: on(), err: last, busy, exp }), _setToken: t => setTok(t, 3600000) };
+  return { is, parse, url, thumb, connect, test, upload, sweep, schedule, pending, freeFirebase, open, download, fix, live, on, targets, state: () => ({ live: live(), on: on(), err: last, busy, exp }), _setToken: t => setTok(t, 3600000) };
 })();
 window.Drive = Drive;
 
@@ -132,9 +185,18 @@ pages.storage = function () {
   <div class="bar"><button class="b1" onclick="driveConnect()">${st.live ? 'Reconnect' : 'Connect Google Drive'}</button><label><input type="checkbox" ${cfg.on ? 'checked' : ''} onchange="driveToggle(this.checked)"> Save new photos and files to Google Drive</label></div>
   <div class="bar"><label><input type="checkbox" ${cfg.keepId !== false ? 'checked' : ''} onchange="D.drive=D.drive||{};D.drive.keepId=this.checked;save();go()"> Keep Customer ID scans in Firebase (not shared by link)</label></div>
   <div class="bar"><button onclick="driveMoveNow()" ${st.live ? '' : 'disabled'}>Move existing files now (${pend})</button><button onclick="driveFree()">Free Firebase space</button></div>
+  <div class="bar"><button onclick="driveTest()">Test the connection</button></div><div id="dtest"></div>
   <p class="m">Files go to a folder called “Gem ERP Files” in the Google Drive of whoever is connected. They are shared as “anyone with the link can view” so your team can see them. The app keeps only a short reference, so Firebase stays small. “Free Firebase space” deletes the old copies in Firebase that nothing uses any more: run it after the move finishes and every device has synced.</p></div>
-  <div class="card"><h3>One-time setup in Google Cloud</h3><ol style="padding-left:20px;line-height:1.7"><li>Open console.cloud.google.com, choose the project of this app, then APIs &amp; Services → Library → enable <b>Google Drive API</b>.</li><li>APIs &amp; Services → OAuth consent screen → Data access → add the scope <b>…/auth/drive.file</b>. If the app is in testing mode, add your team’s emails as test users.</li><li>Come back here and press Connect.</li></ol></div>`;
+  <div class="card"><h3>One-time setup in Google Cloud</h3><ol style="padding-left:20px;line-height:1.7"><li>Open console.cloud.google.com, choose the project of this app, then APIs &amp; Services → Library → enable <b>Google Drive API</b>.</li><li>APIs &amp; Services → OAuth consent screen → Data access → add the scope <b>…/auth/drive.file</b>. If the app is in testing mode, add your team’s emails as test users.</li><li>Come back here and press Connect. On the Google screen <b>tick the Drive box</b> (“See, edit, create and delete only the specific Google Drive files that you use with this app”). If it stays unticked, nothing can be saved.</li></ol></div>
+  <div class="card"><h3>Advanced: OAuth Web client ID (recommended for phones and the installed app)</h3><p class="m">With this set, Connect uses Google’s own sign-in window instead of the Firebase one. It is more reliable on phones and in the installed app, and reconnecting takes one tap. Where to find it: Firebase console → Authentication → Sign-in method → Google → Web SDK configuration → <b>Web client ID</b> (ends with .apps.googleusercontent.com). In Google Cloud → APIs &amp; Services → Credentials → that client → <b>Authorised JavaScript origins</b>, add <code>${e(location.origin)}</code>.</p>
+  <div class="bar"><input id="dcid" placeholder="1234…-abc.apps.googleusercontent.com" value="${e(cfg.clientId || '')}" style="min-width:320px"><button onclick="driveCid()">Save client ID</button></div></div>`;
 };
+async function driveTest() {
+  const box = document.getElementById('dtest'); if (!box) return; box.innerHTML = '<div class="card"><b>Testing…</b><ol id="dtl" style="padding-left:20px;line-height:1.8"></ol></div>';
+  const ok = await Drive.test(s => { const l = document.getElementById('dtl'); if (l) l.insertAdjacentHTML('beforeend', `<li>${s.ok ? '<b style="color:var(--g)">✔</b>' : '<b class="bad">✘</b>'} ${e(s.t)}${s.fix ? `<div class="bad">${e(s.fix)}</div>` : ''}</li>`); });
+  const l = document.getElementById('dtl'); if (l) l.insertAdjacentHTML('afterend', ok ? '<p><b style="color:var(--g)">Google Drive works on this device.</b> Tick “Save new photos and files to Google Drive” to use it.</p>' : '<p class="bad">Fix the step marked ✘, then test again.</p>');
+}
+function driveCid() { const v = (document.getElementById('dcid').value || '').trim(); if (v && !/\.apps\.googleusercontent\.com$/.test(v)) return alert('A Web client ID ends with .apps.googleusercontent.com'); D.drive = D.drive || {}; D.drive.clientId = v; log('Google Drive client ID ' + (v ? 'saved' : 'removed')); save(); toast(v ? 'Client ID saved. Press Connect Google Drive.' : 'Client ID removed.'); go(); }
 async function driveConnect() { try { await Drive.connect(); toast('Google Drive connected.'); if (Drive.on()) Drive.schedule(500); go(); } catch (x) { alert(x.message || x); } }
 function driveToggle(v) { D.drive = D.drive || {}; D.drive.on = v; log('Google Drive storage ' + (v ? 'turned on' : 'turned off')); save(); if (v && !Drive.live()) toast('Now press Connect Google Drive on this device.'); else Drive.schedule(300); go(); }
 async function driveMoveNow() { const b = event && event.target; if (b) { b.disabled = true; b.textContent = 'Moving…'; } const n = await Drive.sweep(true, (i, t) => { if (b) b.textContent = 'Moving ' + i + ' of ' + t + '…'; }); const s = Drive.state(); go(); toast(s.err ? s.err : n + ' file(s) moved to Google Drive.'); }

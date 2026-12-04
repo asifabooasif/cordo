@@ -29,9 +29,9 @@ const Vch = (function () {
     if (window.__ro) return toast('View-only access.');
     const Jx = B.J(), In = kind === 'In', acc = A.acList(D);
     const lstAll = opt(Jx, l => !l.acct && l.id !== 'susp'), d = $('#dlg'); d.className = '';
-    d.innerHTML = `<h3>${In ? 'Receipt voucher' : 'Payment voucher'}</h3><p class="m">${In ? 'Money coming in: debit the cash or bank account, credit the ledger it came from.' : 'Money going out: debit the ledger it was for, credit the cash or bank account.'}</p><div class="g"><label>Date<input id="vd" type="date" value="${pre.date || today()}"></label><label id="vacw">${In ? 'Received into' : 'Paid from'}<select id="va">${acc.map(a => `<option ${a === pre.acct ? 'selected' : ''}>${e(a)}</option>`).join('')}</select></label><label>${In ? 'Received from (ledger)' : 'Paid to (ledger)'}<select id="vl"><option value="">Choose…</option>${grouped(Jx, lstAll, pre.led)}</select></label><label>Amount (Rs)<input id="vm" type="number" step="any" value="${pre.amt || ''}"></label><label>Reference (cheque no, slip no)<input id="vr" value=""></label><label>Narration<input id="vn" value="${e(pre.narr || '')}"></label><label>How<select id="vmode" class="nopick"><option value="">Cash / bank transfer now</option><option value="chq">By cheque (post-dated allowed)</option></select></label><label class="vck" style="display:none">Cheque no<input id="vcn"></label><label class="vck" style="display:none">Cheque bank<input id="vcb"></label><label class="vck" style="display:none">Cheque date<input id="vcd" type="date" value="${today()}"></label></div><div id="vp" class="card" style="margin-top:10px"></div><div class="dlgbar"><button onclick="dlg.close()">Cancel</button><button class="b1" id="ok">Save voucher</button></div>`;
+    d.innerHTML = `<h3>${In ? 'Receipt voucher' : 'Payment voucher'}</h3><p class="m">${In ? 'Money coming in: debit the cash or bank account, credit the ledger it came from.' : 'Money going out: debit the ledger it was for, credit the cash or bank account.'}</p><div class="g"><label>Date<input id="vd" type="date" value="${pre.date || today()}"></label>${In ? `<label id="vacw">Received into<select id="va">${acc.map(a => `<option ${a === pre.acct ? 'selected' : ''}>${e(a)}</option>`).join('')}</select></label>` : ''}<label>${In ? 'Received from (ledger)' : 'Paid to (ledger)'}<select id="vl"><option value="">Choose…</option>${grouped(Jx, lstAll, pre.led)}</select></label><label>Amount (Rs)<input id="vm" type="number" step="any" value="${pre.amt || ''}"></label><label>Reference (cheque no, slip no)<input id="vr" value=""></label><label>Narration<input id="vn" value="${e(pre.narr || '')}"></label>${In ? `<label>How<select id="vmode" class="nopick"><option value="">Cash / bank transfer now</option><option value="chq">By cheque (post-dated allowed)</option></select></label><label class="vck" style="display:none">Cheque no<input id="vcn"></label><label class="vck" style="display:none">Cheque bank<input id="vcb"></label><label class="vck" style="display:none">Cheque date<input id="vcd" type="date" value="${today()}"></label>` : ''}</div>${In ? '' : PM.html('vpm', { acct: pre.acct })}<div id="vp" class="card" style="margin-top:10px"></div><div class="dlgbar"><button onclick="dlg.close()">Cancel</button><button class="b1" id="ok">Save voucher</button></div>`;
     const g = id => $('#' + id), prev = () => {
-      const lid = g('vl').value, amt = +g('vm').value || 0, a = g('va').value, L = Jx.LM[lid];
+      const lid = g('vl').value, amt = +g('vm').value || 0, ps = In ? null : PM.read('vpm'), a = In ? g('va').value : ps.m === 'acct' ? ps.acct : ps.m === 'own' ? 'Cheques issued (PDC)' : 'Cheques in hand', L = Jx.LM[lid];
       let h = '';
       if (!lid || !(amt > 0)) h = '<span class="m">Enter the ledger and amount to see the entry.</span>';
       else {
@@ -45,20 +45,27 @@ const Vch = (function () {
             h += `<p class="m" style="margin-top:8px">${docs.length ? 'Open ' + (In ? 'invoices' : 'purchases and jobs') + ': ' + dr(docs.reduce((s, o) => s + o.due, 0)) + '. ' : 'Nothing outstanding. '}${used.length ? 'This settles: ' + e(used.join('; ')) + '.' : ''}${rest > 0 ? ' ' + dr(rest) + ' is kept on account (' + (In ? 'advance from the customer' : 'advance paid') + ').' : ''}</p>`;
           }
         }
-        if (g('vmode').value && L.party) { const hand = D.chq.filter(k => k.party === L.party && k.type === (In ? 'Received' : 'Issued') && k.status === 'Pending'); h += `<p class="m" style="margin-top:8px">By cheque the entry is: Dr ${In ? 'Cheques in hand' : e(L.name)}, Cr ${In ? e(L.name) : 'Cheques issued (PDC)'}. The bank moves only when you clear the cheque.${hand.length ? ' Cheques already ' + (In ? 'in hand' : 'issued') + ': ' + hand.map(k => e(k.no) + ' ' + dr(k.amt) + ' (' + k.date + ')').join(', ') + '.' : ''}</p>`; }
-        if (!In && !g('vmode').value) { const bal = (A.balances(Jx)['a:' + a] || { bal: 0 }).bal; if (bal < amt) h += `<p class="bad" style="margin-top:6px">⚠ ${e(a)} has only ${dr(bal)}; this will take it negative.</p>`; }
+        if (In && g('vmode').value && L.party) { const hand = D.chq.filter(k => k.party === L.party && k.type === (In ? 'Received' : 'Issued') && k.status === 'Pending'); h += `<p class="m" style="margin-top:8px">By cheque the entry is: Dr ${In ? 'Cheques in hand' : e(L.name)}, Cr ${In ? e(L.name) : 'Cheques issued (PDC)'}. The bank moves only when you clear the cheque.${hand.length ? ' Cheques already ' + (In ? 'in hand' : 'issued') + ': ' + hand.map(k => e(k.no) + ' ' + dr(k.amt) + ' (' + k.date + ')').join(', ') + '.' : ''}</p>`; }
+        if (!In && ps.m === 'acct') { const bal = (A.balances(Jx)['a:' + a] || { bal: 0 }).bal; if (bal < amt) h += `<p class="bad" style="margin-top:6px">⚠ ${e(a)} has only ${dr(bal)}; this will take it negative.</p>`; }
       }
       g('vp').innerHTML = h;
     };
-    ['vl', 'vm', 'va'].forEach(i => { g(i).oninput = prev; g(i).onchange = prev; }); prev();
-    g('vmode').onchange = () => { const q = !!g('vmode').value; d.querySelectorAll('.vck').forEach(x => x.style.display = q ? '' : 'none'); g('vacw').style.display = q ? 'none' : ''; prev(); };
+    ['vl', 'vm', 'va'].forEach(i => { if (g(i)) { g(i).oninput = prev; g(i).onchange = prev; } });
+    if (In) g('vmode').onchange = () => { const q = !!g('vmode').value; d.querySelectorAll('.vck').forEach(x => x.style.display = q ? '' : 'none'); g('vacw').style.display = q ? 'none' : ''; prev(); };
+    else PM.bind('vpm', { amount: () => +g('vm').value || 0, drName: () => (Jx.LM[g('vl').value] || {}).name || 'the ledger', setAmount: v => { g('vm').value = v || ''; g('vm').readOnly = true; }, unlock: () => { g('vm').readOnly = false; }, onChange: () => prev(), payee: '' });
+    prev();
     g('ok').onclick = () => {
-      const lid = g('vl').value, amt = A.r2(+g('vm').value || 0), a = g('va').value, date = g('vd').value, L = Jx.LM[lid];
-      if (!date) return alert('Choose a date.'); if (!lid) return alert('Choose the ledger.'); if (!(amt > 0)) return alert('Enter an amount above zero.');
+      const ps = In ? null : PM.read('vpm'), lid = g('vl').value, amt = A.r2(ps && ps.m === 'endorse' ? ps.total : +g('vm').value || 0), a = In ? g('va').value : ps.acct, date = g('vd').value, L = Jx.LM[lid];
+      if (!date) return alert('Choose a date.'); if (!lid) return alert('Choose the ledger.'); if (!(amt > 0)) return alert(ps && ps.m === 'endorse' ? 'Tick the customer cheques to give.' : 'Enter an amount above zero.');
       if (locked(date)) return alert('Books are locked up to ' + D.lock + '. Use a later date.');
-      if (!In && !chk(a, amt)) return;
       const desc = (g('vn').value.trim() || (In ? 'Receipt from ' : 'Payment to ') + L.name) + (g('vr').value.trim() ? ' [' + g('vr').value.trim() + ']' : '');
-      if (g('vmode').value) {
+      if (!In && ps.m !== 'acct') {
+        const bad = PM.check(ps, amt); if (bad) return alert(bad);
+        const cs = PM.issue(ps, { party: L.party || undefined, led: L.party ? undefined : lid, payee: L.party ? L.name : (ps.payee || L.name), amt, date, links: [], alloc: pre.lot ? [{ lot: pre.lot, amt }] : [], note: desc });
+        save(); d.close(); go(); return toast(PM.label(ps, cs) + ' recorded. ' + (ps.m === 'own' ? 'The bank moves when you clear it in Cheques.' : 'No bank entry is needed.'));
+      }
+      if (!In && !chk(a, amt)) return;
+      if (In && g('vmode').value) {
         if (!L.party) return alert('Cheques are recorded against a customer, supplier or other party. Choose a party ledger.');
         if (!g('vcn').value.trim()) return alert('Enter the cheque number.');
         const L1 = [{ no: g('vcn').value.trim(), bank: g('vcb').value.trim(), amt, date: g('vcd').value || date }], bad = chqRowsBad(L1, L.party, In ? 'Received' : 'Issued'); if (bad) return alert(bad);

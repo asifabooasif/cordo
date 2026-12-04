@@ -14,13 +14,13 @@ chk('Cash Book: every line has a date, an account, a positive amount and In or O
 const tOut=sum(cash.filter(c=>xf(c)&&c.type=='Out'),c=>c.amt),tIn=sum(cash.filter(c=>xf(c)&&c.type=='In'),c=>c.amt);
 chk('Transfers between your accounts net to zero (money out = money in)',tOut,tIn,[],{hint:'A transfer must leave one account and arrive in another for the same amount.'});
 /* 3 customers */
-const sid=new Set(sales.map(x=>x.id)),netS=sum(cash.filter(c=>sid.has(c.ref)),c=>c.type=='In'?c.amt:-c.amt),chR=sum(chqs.filter(c=>c.type=='Received'&&(c.status=='Cleared'||(c.v2&&c.status=='Pending'))),c=>c.v2?sum(c.settled||[],s=>s.kind=='sales'?s.amt:0):c.amt),paidS=sum(sales,x=>x.paid||0);
+const sid=new Set(sales.map(x=>x.id)),netS=sum(cash.filter(c=>sid.has(c.ref)),c=>c.type=='In'?c.amt:-c.amt),chR=sum(chqs.filter(c=>c.type=='Received'&&(c.status=='Cleared'||(c.v2&&(c.status=='Pending'||c.status=='Endorsed')))),c=>c.v2?sum(c.settled||[],s=>s.kind=='sales'?s.amt:0):c.amt),paidS=sum(sales,x=>x.paid||0);
 const unexp=paidS-netS-chR,custItems=[];sales.forEach(x=>{const n=sum(cash.filter(c=>c.ref==x.id),c=>c.type=='In'?c.amt:-c.amt);if((x.paid||0)-n>tol)custItems.push(x.no+' '+P(x.party)+': recorded paid '+rs0(x.paid)+', Cash Book receipts '+rs0(n)+' (difference '+rs0((x.paid||0)-n)+', normally cheques)')});
 chk('Customers: total paid on invoices = receipts in the Cash Book + received cheques (in hand or cleared)',paidS,netS+chR,[],{hint:'Receipts are net of refunds. A difference means an invoice shows money received that is not in the Cash Book, or the other way round.'});
 if(Math.abs(unexp)>tol)R[R.length-1].items=custItems;
 /* 4 suppliers and cutters */
 const pRefs=new Map();pur.forEach(x=>{pRefs.set(x.id,1);if(x.stone)pRefs.set(x.stone,1)});jobs.forEach(x=>pRefs.set(x.id,1));
-const netP=sum(cash.filter(c=>pRefs.has(c.ref)),c=>c.type=='Out'?c.amt:-c.amt),chI=sum(chqs.filter(c=>c.type=='Issued'&&(c.status=='Cleared'||(c.v2&&c.status=='Pending'))),c=>c.v2?sum(c.settled||[],s=>s.kind!='sales'?s.amt:0):c.amt),paidP=sum(pur,x=>x.paid||0)+sum(jobs,x=>x.paid||0);
+const netP=sum(cash.filter(c=>pRefs.has(c.ref)),c=>c.type=='Out'?c.amt:-c.amt),chI=sum(chqs.filter(c=>c.type=='Issued'&&!c.voidAll&&(c.status=='Cleared'||(c.v2&&c.status=='Pending'))),c=>c.v2?sum(c.settled||[],s=>s.kind!='sales'?s.amt:0):c.amt),paidP=sum(pur,x=>x.paid||0)+sum(jobs,x=>x.paid||0);
 chk('Suppliers and cutters: total paid = payments in the Cash Book + issued cheques (pending or cleared)',paidP,netP+chI+(D.lots||[]).reduce((a,l)=>a+(l.fund||[]).filter(f=>f.mode=='direct').reduce((x,f)=>x+f.amt,0),0),[],{hint:'Payments are net of supplier refunds.'});
 /* 5 expenses */
 const expBad=[];exps.forEach(x=>{const n=sum(cash.filter(c=>c.ref==x.id&&c.type=='Out'),c=>c.amt);if(Math.abs(n-x.amt)>tol)expBad.push(x.date+' '+(x.cat||'')+' '+(x.desc||'')+': expense '+rs0(x.amt)+', Cash Book '+rs0(n))});

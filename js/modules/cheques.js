@@ -19,8 +19,27 @@ const chqPend = id => D.chq.filter(c => chqOpen(c) && c.v2).reduce((a, c) => a +
 const chqFor = id => D.chq.filter(c => (c.links || []).some(l => l.id === id));
 const chqDocsOf = (party, type) => (type === 'Received' ? D.sales.filter(x => x.party === party) : [...D.purchases, ...D.jobs].filter(x => x.party === party)).filter(x => docDue(x) > 0.004).sort((a, b) => a.date < b.date ? -1 : 1);
 const dayDiff = d => Math.round((Date.parse(d + 'T00:00:00') - Date.parse(today() + 'T00:00:00')) / 864e5);
-const chqTag = c => c.status === 'Cleared' ? '<span class="tag s">Cleared ' + (c.clearedDate || '') + '</span>' : c.status === 'Returned' ? '<span class="tag" style="background:#fde2e2;color:#b42318">Returned</span>' : c.status === 'Cancelled' ? '<span class="tag">Cancelled</span>' : c.depositDate ? '<span class="tag o">Deposited ' + c.depositDate + '</span>' : '<span class="tag o">' + (c.type === 'Received' ? 'In hand' : 'Issued') + '</span>';
+const chqTag = c => c.status === 'Endorsed' ? '<span class="tag" style="background:#e8e1ff;color:#5b3fc4">Passed to ' + e(chqWho(D.chq.find(k => k.id === c.endTo) || {})) + (c.endDate ? ' ' + c.endDate : '') + '</span>' : c.endorse && c.status === 'Pending' ? '<span class="tag" style="background:#e8e1ff;color:#5b3fc4">Endorsed</span>' : c.voidAll ? '<span class="tag">Cancelled (removed)</span>' : c.status === 'Cleared' ? '<span class="tag s">Cleared ' + (c.clearedDate || '') + '</span>' : c.status === 'Returned' ? '<span class="tag" style="background:#fde2e2;color:#b42318">Returned</span>' : c.status === 'Cancelled' ? '<span class="tag">Cancelled</span>' : c.depositDate ? '<span class="tag o">Deposited ' + c.depositDate + '</span>' : '<span class="tag o">' + (c.type === 'Received' ? 'In hand' : 'Issued') + '</span>';
 const chqDays = c => { if (!chqOpen(c)) return ''; const n = dayDiff(c.date); return n < 0 ? `<span class="bad">${-n}d overdue</span>` : n === 0 ? '<b>today</b>' : 'in ' + n + 'd'; };
+const chqWho = c => c.party ? P(c.party) : c.payee || String(c.led || '').replace(/^[a-z]:/, '').replace(/^stock$/, 'Stone cost') || '-';
+const chqKind = c => c.type === 'Received' ? 'Income' : c.endorse ? 'Outgoing · customer cheque' : 'Outgoing · our cheque' + (c.acct ? '<div class="m" style="font-size:11.5px">' + e(c.acct) + '</div>' : '');
+const chqBank = c => !c.endorse && c.status !== 'Endorsed' && !c.voidAll; /* moves our bank when it clears */
+/* what a cheque paid when it is not an invoice or purchase: an expense, a stone's cost, investor lots */
+function chqFor2(c) {
+  if (c.expId) { const x = D.exp.find(y => y.id === c.expId); return 'Expense: ' + (x ? x.cat + (x.desc ? ' – ' + x.desc : '') : '(removed)'); }
+  if (c.pexpId) { const x = (D.pexp || []).find(y => y.id === c.pexpId); return 'Cost of ' + (x ? (S(x.stone).code || '') + ' (' + x.cat + ')' : 'stone'); }
+  if ((c.alloc || []).length) return c.alloc.map(a => (a.lot ? lotNoById(a.lot) : 'advance') + (a.part ? ' ' + a.part : '')).join(', ');
+  return '';
+}
+function chqActs(c) {
+  const b = (f, t) => `<button class="sm" onclick="${f}('${c.id}')">${t}</button>`;
+  if (c.type === 'Received' && c.status === 'Endorsed') return b('chqEndDone', 'Paid') + ' ' + b('chqEndBounce', 'Bounced') + ' ' + b('chqEndBack', 'Given back');
+  if (c.endorse && chqOpen(c)) return b('chqEndDone', 'Paid') + ' ' + b('chqEndBounce', 'Bounced') + ' ' + b('chqEndBack', 'Given back');
+  if (chqOpen(c)) return (c.type === 'Received' && !c.depositDate ? b('chqDeposit', 'Deposit') + ' ' : '') + b('chqClear', 'Clear') + ' ' + b('chqReturn', 'Return') + ' ' + (c.party && !c.endorse ? b('chqForm', 'Edit') + ' ' : '') + b('chqCancel', 'Cancel');
+  let h = c.status === 'Returned' && !c.representedBy && c.type === 'Received' ? b('chqRepresent', 'Present again') + ` <button class="sm" onclick="chqForm('${c.id}','new')">Replace</button>` : '';
+  if (c.status !== 'Cleared' && !c.endorse && c.status !== 'Endorsed') h += ' ' + b('chqDel', 'Delete');
+  return h;
+}
 function alloc(l, a) { for (const x of l) { if (a <= 0) break; const d = (x.items ? saleTotal(x) : x.cost) - x.paid, p = Math.min(d, a); if (p > 0) { x.paid += p; a -= p } } }
 function chqPreview(c) {
   let left = c.amt; const lines = [];
@@ -32,22 +51,23 @@ function chqPreview(c) {
 /* ---------------- the cheque desk ---------------- */
 function chqFiltered() {
   const q = CQ.q.toLowerCase(), t = today();
-  return D.chq.filter(c => (CQ.tab === 'all' || c.type === CQ.tab) && (CQ.st === '' || (CQ.st === 'open' ? chqOpen(c) : CQ.st === 'dep' ? chqOpen(c) && c.depositDate : CQ.st === 'hand' ? chqOpen(c) && !c.depositDate : c.status === CQ.st)) && (!q || [c.no, c.bank, P(c.party), c.note].join(' ').toLowerCase().includes(q)) && (!CQ.from || c.date >= CQ.from) && (!CQ.to || c.date <= CQ.to) && (!CQ.due || (chqOpen(c) && (CQ.due === 'over' ? c.date < t : CQ.due === 'today' ? c.date === t : CQ.due === 'week' ? c.date >= t && c.date <= addDays(t, 7) : CQ.due === 'month' ? c.date >= t && c.date <= addDays(t, 30) : c.date > addDays(t, 30)))));
+  return D.chq.filter(c => (CQ.tab === 'all' || c.type === CQ.tab) && (CQ.st === '' || (CQ.st === 'Endorsed' ? (c.status === 'Endorsed' || (c.endorse && chqOpen(c))) : CQ.st === 'open' ? chqOpen(c) : CQ.st === 'dep' ? chqOpen(c) && c.depositDate : CQ.st === 'hand' ? chqOpen(c) && !c.depositDate : c.status === CQ.st)) && (!q || [c.no, c.bank, chqWho(c), c.note, c.amt].join(' ').toLowerCase().includes(q)) && (!CQ.from || c.date >= CQ.from) && (!CQ.to || c.date <= CQ.to) && (!CQ.due || (chqOpen(c) && (CQ.due === 'over' ? c.date < t : CQ.due === 'today' ? c.date === t : CQ.due === 'week' ? c.date >= t && c.date <= addDays(t, 7) : CQ.due === 'month' ? c.date >= t && c.date <= addDays(t, 30) : c.date > addDays(t, 30)))));
 }
 pages.cheques = function () {
-  const t = today(), all = D.chq, op = all.filter(chqOpen), sm = (a, ty) => a.filter(c => c.type === ty).reduce((s, c) => s + c.amt, 0), cnt = (a, ty) => a.filter(c => c.type === ty).length;
+  if (CQ.tab === 'books') return chqBooksPage();
+  const t = today(), all = D.chq, op = all.filter(c => chqOpen(c) && chqBank(c)), endo = all.filter(c => c.endorse && chqOpen(c)), sm = (a, ty) => a.filter(c => c.type === ty).reduce((s, c) => s + c.amt, 0), cnt = (a, ty) => a.filter(c => c.type === ty).length;
   const wk = op.filter(c => c.date >= t && c.date <= addDays(t, 7)), od = op.filter(c => c.date < t), ret = all.filter(c => c.status === 'Returned' && c.retDate >= addDays(t, -30));
   const L = chqFiltered().sort((a, b) => a.date < b.date ? -1 : 1);
   /* maturity calendar with the money it will move */
   const B = [['Overdue', c => c.date < t], ['Today', c => c.date === t], ['Next 7 days', c => c.date > t && c.date <= addDays(t, 7)], ['8 to 30 days', c => c.date > addDays(t, 7) && c.date <= addDays(t, 30)], ['31 to 60 days', c => c.date > addDays(t, 30) && c.date <= addDays(t, 60)], ['Over 60 days', c => c.date > addDays(t, 60)]];
   let run = Object.values(bals()).reduce((a, v) => a + v, 0);
   const cal = B.map(b => { const i = sm(op.filter(b[1]), 'Received'), o = sm(op.filter(b[1]), 'Issued'); run += i - o; return `<tr><td>${b[0]}</td><td class="r ok">${i ? rs(i) : ''}</td><td class="r bad">${o ? rs(o) : ''}</td><td class="r">${rs(i - o)}</td><td class="r ${run < 0 ? 'bad' : ''}"><b>${rs(run)}</b></td></tr>`; });
-  const tabs = [['all', 'All'], ['Received', 'Income (received)'], ['Issued', 'Outgoing (issued)']];
+  const tabs = [['all', 'All'], ['Received', 'Income (received)'], ['Issued', 'Outgoing (issued)'], ['books', 'Cheque books']];
   return `<h1>Cheque Desk</h1>
-  <div class="kp"><div class="k"><small>Received, not cleared (${cnt(op, 'Received')})</small><b class="ok">${rs(sm(op, 'Received'))}</b></div><div class="k"><small>Issued, not cleared (${cnt(op, 'Issued')})</small><b class="bad">${rs(sm(op, 'Issued'))}</b></div><div class="k"><small>Due in 7 days: in / out</small><b>${rs(sm(wk, 'Received'))} / ${rs(sm(wk, 'Issued'))}</b></div><div class="k"><small>Overdue to present</small><b class="${od.length ? 'bad' : ''}">${od.length} · ${rs(od.reduce((a, c) => a + c.amt, 0))}</b></div><div class="k"><small>Returned (30 days)</small><b class="${ret.length ? 'bad' : ''}">${ret.length}</b></div></div>
+  <div class="kp"><div class="k"><small>Received, not cleared (${cnt(op, 'Received')})</small><b class="ok">${rs(sm(op, 'Received'))}</b></div><div class="k"><small>Issued, not cleared (${cnt(op, 'Issued')})</small><b class="bad">${rs(sm(op, 'Issued'))}</b></div><div class="k"><small>Due in 7 days: in / out</small><b>${rs(sm(wk, 'Received'))} / ${rs(sm(wk, 'Issued'))}</b></div><div class="k"><small>Overdue to present</small><b class="${od.length ? 'bad' : ''}">${od.length} · ${rs(od.reduce((a, c) => a + c.amt, 0))}</b></div><div class="k"><small>Returned (30 days)</small><b class="${ret.length ? 'bad' : ''}">${ret.length}</b></div><div class="k"><small>Customer cheques passed on, not yet paid (${endo.length})</small><b>${rs(endo.reduce((a, c) => a + c.amt, 0))}</b></div></div>
   <div class="bar"><button class="b1" onclick="chqForm()">+ Add cheque</button>${tabs.map(x => `<button class="${CQ.tab == x[0] ? 'b1' : ''}" onclick="CQ.tab='${x[0]}';go()">${x[1]}</button>`).join('')}<button onclick="chqXls()">Excel</button></div>
-  <div class="bar"><input type="search" id="cq" placeholder="Search cheque no, bank, party…" value="${e(CQ.q)}" oninput="CQ.q=this.value;go();var i=document.getElementById('cq');i.focus();i.setSelectionRange(i.value.length,i.value.length)" style="min-width:200px"><select onchange="CQ.st=this.value;go()">${[['open', 'Not yet cleared'], ['hand', 'In hand / issued, not deposited'], ['dep', 'Deposited, awaiting bank'], ['Cleared', 'Cleared'], ['Returned', 'Returned'], ['Cancelled', 'Cancelled'], ['', 'All statuses']].map(o => `<option value="${o[0]}" ${CQ.st == o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select><select onchange="CQ.due=this.value;go()">${[['', 'Any due date'], ['over', 'Overdue'], ['today', 'Due today'], ['week', 'Next 7 days'], ['month', 'Next 30 days'], ['later', 'Later than 30 days']].map(o => `<option value="${o[0]}" ${CQ.due == o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select><label class="m">Cheque date from <input type="date" value="${CQ.from}" onchange="CQ.from=this.value;go()"></label><label class="m">to <input type="date" value="${CQ.to}" onchange="CQ.to=this.value;go()"></label></div>
-  <div class="card" style="overflow:auto">${tbl(['Cheque date', 'Due', 'Type', 'Cheque no', 'Bank', 'Party', 'Pays', '#Amount', 'Status', ''], L.map(c => { const lk = chqLinks(c).map(l => docName2(D[l.kind].find(x => x.id === l.id))).join(', '); return `<tr><td class="${chqOpen(c) && c.date < t ? 'bad' : ''}">${c.date}</td><td>${chqDays(c)}</td><td>${c.type === 'Received' ? 'Income' : 'Outgoing'}</td><td>${e(c.no)}</td><td>${e(c.bank || '')}</td><td>${e(P(c.party))}</td><td class="m">${e((c.settled||[]).map(l=>{const d=(D[l.kind]||[]).find(x=>x.id===l.id);return d?docName2(d):''}).filter(Boolean).join(', ') || lk) || (chqOpen(c) ? 'on account' : '')}</td><td class="r">${rs(c.amt)}</td><td>${chqTag(c)}${c.retReason ? `<div class="m" style="font-size:11.5px">${e(c.retReason)}</div>` : ''}</td><td style="white-space:nowrap">${chqOpen(c) ? `${c.type === 'Received' && !c.depositDate ? `<button class="sm" onclick="chqDeposit('${c.id}')">Deposit</button> ` : ''}<button class="sm" onclick="chqClear('${c.id}')">Clear</button> <button class="sm" onclick="chqReturn('${c.id}')">Return</button> <button class="sm" onclick="chqForm('${c.id}')">Edit</button> <button class="sm" onclick="chqCancel('${c.id}')">Cancel</button>` : c.status === 'Returned' && !c.representedBy ? `<button class="sm" onclick="chqRepresent('${c.id}')">Present again</button> <button class="sm" onclick="chqForm('${c.id}','new')">Replace</button>` : ''}${c.status !== 'Cleared' && !chqOpen(c) ? ` <button class="sm" onclick="chqDel('${c.id}')">Delete</button>` : ''}</td></tr>`; }).concat(L.length ? [`<tr style="font-weight:700;background:var(--s2)"><td colspan="7">${L.length} cheque(s)</td><td class="r">${rs(L.reduce((a, c) => a + c.amt, 0))}</td><td colspan="2"></td></tr>`] : []))}${L.length ? '' : '<p class="m">No cheques match. Press + Add cheque, or change the filters.</p>'}</div>
+  <div class="bar"><input type="search" id="cq" placeholder="Search cheque no, bank, party…" value="${e(CQ.q)}" oninput="CQ.q=this.value;go();var i=document.getElementById('cq');i.focus();i.setSelectionRange(i.value.length,i.value.length)" style="min-width:200px"><select class="nopick" onchange="CQ.st=this.value;go()">${[['open', 'Not yet cleared'], ['hand', 'In hand / issued, not deposited'], ['Endorsed', 'Customer cheques passed on'], ['dep', 'Deposited, awaiting bank'], ['Cleared', 'Cleared'], ['Returned', 'Returned'], ['Cancelled', 'Cancelled'], ['', 'All statuses']].map(o => `<option value="${o[0]}" ${CQ.st == o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select><select class="nopick" onchange="CQ.due=this.value;go()">${[['', 'Any due date'], ['over', 'Overdue'], ['today', 'Due today'], ['week', 'Next 7 days'], ['month', 'Next 30 days'], ['later', 'Later than 30 days']].map(o => `<option value="${o[0]}" ${CQ.due == o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select><label class="m">Cheque date from <input type="date" value="${CQ.from}" onchange="CQ.from=this.value;go()"></label><label class="m">to <input type="date" value="${CQ.to}" onchange="CQ.to=this.value;go()"></label></div>
+  <div class="card" style="overflow:auto">${tbl(['Cheque date', 'Due', 'Type', 'Cheque no', 'Bank', 'Party', 'Pays', '#Amount', 'Status', ''], L.map(c => { const lk = chqLinks(c).map(l => docName2(D[l.kind].find(x => x.id === l.id))).join(', '); return `<tr><td class="${chqOpen(c) && c.date < t ? 'bad' : ''}">${c.date}</td><td>${chqDays(c)}</td><td>${chqKind(c)}</td><td>${e(c.no)}</td><td>${e(c.bank || '')}</td><td>${e(chqWho(c))}${c.endorse && c.drawer ? `<div class="m" style="font-size:11.5px">cheque of ${e(P(c.drawer))}</div>` : ''}</td><td class="m">${chqFor2(c) ? e(chqFor2(c)) : e((c.settled||[]).map(l=>{const d=(D[l.kind]||[]).find(x=>x.id===l.id);return d?docName2(d):''}).filter(Boolean).join(', ') || lk) || (chqOpen(c) ? 'on account' : '')}</td><td class="r">${rs(c.amt)}</td><td>${chqTag(c)}${c.retReason ? `<div class="m" style="font-size:11.5px">${e(c.retReason)}</div>` : ''}</td><td style="white-space:nowrap">${chqActs(c)}</td></tr>`; }).concat(L.length ? [`<tr style="font-weight:700;background:var(--s2)"><td colspan="7">${L.length} cheque(s)</td><td class="r">${rs(L.reduce((a, c) => a + c.amt, 0))}</td><td colspan="2"></td></tr>`] : []))}${L.length ? '' : '<p class="m">No cheques match. Press + Add cheque, or change the filters.</p>'}</div>
   <div class="card"><h3>Cheque calendar and expected bank balance</h3><p class="m">Uncleared cheques by cheque date, and what the total money (all accounts) would be as each group clears.</p>${tbl(['When', '#Coming in', '#Going out', '#Net', '#Money after these'], [`<tr style="background:var(--s2)"><td>Money now (all accounts)</td><td></td><td></td><td></td><td class="r"><b>${rs(Object.values(bals()).reduce((a, v) => a + v, 0))}</b></td></tr>`, ...cal])}</div>
   <p class="m">A cheque is booked the day it is received or issued (Cheques in hand / Cheques issued ledgers). Clear it on the day the money moves in the bank. If it is returned, the entry reverses and the amount is due again.</p>`;
 };
@@ -93,6 +113,7 @@ function chqClear(id) {
   d.showModal();
 }
 function chqReturn(id) {
+  if ((D.chq.find(x => x.id === id) || {}).endorse) return chqEndBounce(id);
   const c = D.chq.find(x => x.id === id), In = c.type === 'Received', bk = chqBanks(c);
   form('Cheque ' + c.no + ' returned by the bank', [{ k: 'reason', l: 'Reason', o: CRET }, { k: 'date', l: 'Return date', t: 'date' }, { k: 'fee', l: 'Bank charge for the returned cheque (Rs, 0 if none)', t: 'number' }, { k: 'acct', l: 'Charged to account', o: bk.l }, ...(In ? [{ k: 'recover', l: 'Charge it to the customer?', o: ['No', 'Yes – add to what they owe'] }] : [])], { date: today(), acct: bk.d, reason: CRET[0], recover: 'No' }, r => {
     if (r.fee > 0 && locked(r.date)) return alert('Books are locked up to ' + D.lock + '. Use a later date.'), false;
@@ -102,17 +123,34 @@ function chqReturn(id) {
   });
 }
 function chqRepresent(id) { const o = D.chq.find(x => x.id === id); if (!confirm('Present cheque ' + o.no + ' again? It is received afresh today and settles the same documents.')) return; if (locked(today())) return lockMsg(); const n = { ...o, id: uid(), status: 'Pending', recvDate: today(), depositDate: '', retReason: '', retDate: '', retFee: 0, settled: [], v2: true, vno: GemAcct.stamp(D, o.type === 'Received' ? 'In' : 'Out', 'x').vno, replaces: o.id }; D.chq.push(n); GemAcct.settleCheque(D, n); o.representedBy = n.id; log('Cheque ' + o.no + ' presented again'); save(); go(); }
-function chqCancel(id) { const c = D.chq.find(x => x.id === id); form('Cancel cheque ' + c.no, [{ k: 'why', l: 'Reason (stop payment, replaced, written wrongly…)' }], {}, r => { GemAcct.unsettleCheque(D, c); c.v2 = true; c.status = 'Cancelled'; c.retReason = r.why || 'Cancelled'; c.retDate = today(); log('Cheque ' + c.no + ' cancelled; the amount is due again'); }); }
+function chqCancel(id) { const c = D.chq.find(x => x.id === id); if (c.endorse) return chqEndBack(id); if (c.type === 'Issued' && (c.expId || c.pexpId)) return chqCancelExp(c); form('Cancel cheque ' + c.no, [{ k: 'why', l: 'Reason (stop payment, replaced, written wrongly…)' }], {}, r => { GemAcct.unsettleCheque(D, c); c.v2 = true; c.status = 'Cancelled'; c.retReason = r.why || 'Cancelled'; c.retDate = today(); log('Cheque ' + c.no + ' cancelled; the amount is due again'); }); }
 function chqDel(id) { const c = D.chq.find(x => x.id === id); if (!c || c.status === 'Cleared' || chqOpen(c)) return; if (!confirm('Delete cheque ' + c.no + ' from the register?')) return; D.chq = D.chq.filter(x => x.id !== id); log('Cheque ' + c.no + ' deleted'); save(); go(); }
 function chq(id, s) { if (s === 'Cleared') chqClear(id); else if (s === 'Returned') chqReturn(id); }
 
 /* ---------------- adding cheques where the money is agreed: invoice, purchase, Receive/Pay ---------------- */
-function chqRowsHtml(id) { return `<h4 style="margin:12px 0 4px">Cheques (post-dated allowed)</h4><div style="overflow:auto"><table id="${id}"><tr><th>Cheque no</th><th>Bank</th><th>Cheque date</th><th class="r">Amount (Rs)</th><th></th></tr></table></div><div class="bar"><button class="sm" type="button" data-addck="${id}">+ Add cheque</button><span class="m">The cheque is recorded in the Cheques in hand ledger now and the amount is treated as paid by cheque. If the bank returns it, it becomes due again.</span></div>`; }
-function chqRowAdd(tbl) { document.getElementById(tbl).insertAdjacentHTML('beforeend', `<tr class="ckr"><td><input class="ck-n"></td><td><input class="ck-b"></td><td><input class="ck-d" type="date" value="${today()}"></td><td><input class="ck-a" type="number" step="any"></td><td><button class="sm" type="button" data-rmck>✕</button></td></tr>`); }
-function chqRowsRead(tbl) { return [...document.querySelectorAll('#' + tbl + ' tr.ckr')].map(r => ({ no: r.querySelector('.ck-n').value.trim(), bank: r.querySelector('.ck-b').value.trim(), date: r.querySelector('.ck-d').value, amt: Math.round((+r.querySelector('.ck-a').value || 0) * 100) / 100 })).filter(x => x.amt > 0 || x.no); }
-function chqRowsBad(L, party, type) { if (L.some(x => !x.no)) return 'Enter the number of every cheque.'; if (L.some(x => !(x.amt > 0))) return 'Enter the amount of every cheque.'; if (L.some(x => !x.date)) return 'Enter the date of every cheque.'; const n = L.map(x => x.no); if (new Set(n).size !== n.length) return 'Two cheques have the same number.'; const dup = L.find(x => D.chq.some(c => c.no === x.no && c.party === party && c.type === type && chqOpen(c))); if (dup) return 'Cheque ' + dup.no + ' is already in the register for this party.'; return ''; }
+function chqRowsHtml(id, type) {
+  const own = type === 'Issued';
+  return `<h4 style="margin:12px 0 4px">${own ? 'Our cheques (post-dated allowed)' : 'Cheques (post-dated allowed)'}</h4><div style="overflow:auto"><table id="${id}" data-type="${own ? 'Issued' : 'Received'}"><tr>${own ? '<th>Drawn on (our bank)</th>' : ''}<th>Cheque no</th>${own ? '' : '<th>Bank</th>'}<th>Cheque date</th><th class="r">Amount (Rs)</th><th></th></tr></table></div><div class="bar"><button class="sm" type="button" data-addck="${id}">+ ${own ? 'Write a cheque' : 'Add cheque'}</button><span class="m">${own ? 'Dr supplier · Cr Cheques issued (PDC) now; the bank moves when it clears. The number comes from the cheque book of that account.' : 'The cheque is recorded in the Cheques in hand ledger now and the amount is treated as paid by cheque. If the bank returns it, it becomes due again.'}</span></div>`;
+}
+function chqRowAdd(tbl) {
+  const T = document.getElementById(tbl), own = T.dataset.type === 'Issued';
+  if (own) {
+    const bk = PM.banks(); if (!bk.length) return alert('Create a bank account first (Bank Accounts → + Create bank account).');
+    T.insertAdjacentHTML('beforeend', `<tr class="ckr"><td><select class="ck-ac nopick">${bk.map(a => `<option>${e(a)}</option>`).join('')}</select></td><td><input class="ck-n"></td><td><input class="ck-d" type="date" value="${today()}"></td><td><input class="ck-a" type="number" step="any"></td><td><button class="sm" type="button" data-rmck>✕</button></td></tr>`);
+    chqRowLeaf(T.querySelector('tr.ckr:last-child'));
+  } else T.insertAdjacentHTML('beforeend', `<tr class="ckr"><td><input class="ck-n"></td><td><input class="ck-b"></td><td><input class="ck-d" type="date" value="${today()}"></td><td><input class="ck-a" type="number" step="any"></td><td><button class="sm" type="button" data-rmck>✕</button></td></tr>`);
+}
+/* next free leaf of the chosen account, skipping numbers already typed in other rows */
+function chqRowLeaf(tr) {
+  const T = tr.closest('table'), a = tr.querySelector('.ck-ac').value, taken = new Set([...T.querySelectorAll('tr.ckr')].filter(r => r !== tr && r.querySelector('.ck-ac').value === a).map(r => r.querySelector('.ck-n').value.replace(/\D/g, '')));
+  for (const b of (D.chqbooks || []).filter(x => x.acct === a && !x.closed)) { const f = GemAcct.leaves(D, b).list.find(x => !x.c && !x.spoiled && !taken.has(x.no.replace(/\D/g, ''))); if (f) { tr.querySelector('.ck-n').value = f.no; return; } }
+  tr.querySelector('.ck-n').value = '';
+}
+document.addEventListener('change', ev => { if (ev.target.classList && ev.target.classList.contains('ck-ac')) chqRowLeaf(ev.target.closest('tr')); });
+function chqRowsRead(tbl) { return [...document.querySelectorAll('#' + tbl + ' tr.ckr')].map(r => { const ac = r.querySelector('.ck-ac'); return { acct: ac ? ac.value : '', no: r.querySelector('.ck-n').value.trim(), bank: ac ? PM.bankName(ac.value) : r.querySelector('.ck-b').value.trim(), date: r.querySelector('.ck-d').value, amt: Math.round((+r.querySelector('.ck-a').value || 0) * 100) / 100 }; }).filter(x => x.amt > 0 || (x.no && !x.acct)); }
+function chqRowsBad(L, party, type) { if (L.some(x => !x.no)) return 'Enter the number of every cheque.'; if (L.some(x => !(x.amt > 0))) return 'Enter the amount of every cheque.'; if (L.some(x => !x.date)) return 'Enter the date of every cheque.'; const n = L.map(x => (x.acct || '') + '|' + x.no); if (new Set(n).size !== n.length) return 'Two cheques have the same number.'; const own = L.find(x => x.acct && PM.leafUsed(x.acct, x.no)); if (own) return 'Cheque ' + own.no + ' on ' + own.acct + ' is already used.'; const dup = L.find(x => !x.acct && D.chq.some(c => c.no === x.no && c.party === party && c.type === type && chqOpen(c))); if (dup) return 'Cheque ' + dup.no + ' is already in the register for this party.'; return ''; }
 document.addEventListener('click', ev => { const a = ev.target.closest('[data-addck]'); if (a) { chqRowAdd(a.dataset.addck); return; } if (ev.target.closest('[data-rmck]')) ev.target.closest('tr').remove(); });
-function chqCreate(L, party, type, acct, links) { if (locked(today())) { lockMsg(); return; } L.forEach(x => { const c = { id: uid(), status: 'Pending', type, no: x.no, bank: x.bank, party, amt: x.amt, date: x.date, recvDate: today(), acct, links: links || [], note: '', vno: GemAcct.stamp(D, type === 'Received' ? 'In' : 'Out', 'x').vno }; D.chq.push(c); GemAcct.settleCheque(D, c); }); if (L.length) log(L.length + ' cheque(s) ' + (type === 'Received' ? 'received from ' : 'issued to ') + P(party) + ' (' + rs(L.reduce((a, x) => a + x.amt, 0)) + ') - recorded in ' + (type === 'Received' ? 'Cheques in hand' : 'Cheques issued')); }
+function chqCreate(L, party, type, acct, links) { if (locked(today())) { lockMsg(); return; } L.forEach(x => { const own = type === 'Issued' && !!x.acct, bk = own ? (D.chqbooks || []).find(b => b.acct === x.acct && +String(b.from).replace(/\D/g, '') <= +x.no.replace(/\D/g, '') && +x.no.replace(/\D/g, '') <= +String(b.to).replace(/\D/g, '')) : null; const c = { id: uid(), status: 'Pending', type, no: x.no, bank: x.bank, party, amt: x.amt, date: x.date, recvDate: today(), acct: x.acct || acct, own: own || undefined, book: bk ? bk.id : undefined, links: links || [], note: '', vno: GemAcct.stamp(D, type === 'Received' ? 'In' : 'Out', 'x').vno }; D.chq.push(c); GemAcct.settleCheque(D, c); }); if (L.length) log(L.length + ' cheque(s) ' + (type === 'Received' ? 'received from ' : 'issued to ') + P(party) + ' (' + rs(L.reduce((a, x) => a + x.amt, 0)) + ') - recorded in ' + (type === 'Received' ? 'Cheques in hand' : 'Cheques issued')); }
 
 /* New invoice: add a cheques section; after the invoice is created the cheques are linked to it */
 const _saleForm = saleForm;
@@ -146,3 +184,82 @@ pay = function (c, id) {
   };
   d.showModal();
 };
+
+/* ---------------- customer cheques passed on (endorsed) ---------------- */
+const chqPair = id => { const c = D.chq.find(x => x.id === id); if (!c) return {}; return c.endorse ? { out: c, rc: D.chq.find(x => x.id === c.endorse) } : { rc: c, out: D.chq.find(x => x.id === c.endTo) }; };
+function chqEndDone(id) {
+  const { out, rc } = chqPair(id); if (!out) return;
+  form('Customer cheque ' + e(out.no) + ' paid to ' + e(chqWho(out)), [{ k: 'date', l: 'Date it was paid (their bank collected it)', t: 'date' }], { date: out.date > today() ? today() : out.date }, r => { out.status = 'Cleared'; out.clearedDate = r.date; if (rc) rc.clearedDate = r.date; log('Endorsed cheque ' + out.no + ' confirmed paid to ' + chqWho(out)); });
+}
+function chqEndBounce(id) {
+  const { out, rc } = chqPair(id); if (!out) return;
+  form('Cheque ' + e(out.no) + ' bounced after it was passed to ' + e(chqWho(out)), [{ k: 'reason', l: 'Reason', o: CRET }, { k: 'date', l: 'Date returned', t: 'date' }], { date: today(), reason: CRET[0] }, r => {
+    if (locked(r.date)) return alert('Books are locked up to ' + D.lock + '. Use a later date.'), false;
+    GemAcct.unsettleCheque(D, out); out.status = 'Returned'; out.retDate = r.date; out.retReason = r.reason;
+    if (rc) { GemAcct.unsettleCheque(D, rc); rc.status = 'Returned'; rc.retDate = r.date; rc.retReason = r.reason + ' (bounced at ' + chqWho(out) + ')'; }
+    log('Endorsed cheque ' + out.no + ' BOUNCED: ' + (rc ? P(rc.party) + ' owes again, ' : '') + chqWho(out) + ' is owed again');
+  });
+  const d = $('#dlg'), bar = d.querySelector('.dlgbar'); if (bar) bar.insertAdjacentHTML('beforebegin', `<div class="card" style="margin-top:8px"><b>This will post:</b><br>Dr Cheques in hand · Cr ${e(chqWho(out))} ${rs(out.amt)} (they are owed again)<br>Dr ${e(rc ? P(rc.party) : 'customer')} · Cr Cheques in hand ${rs(out.amt)} (the customer owes again; their invoice is due again)<br><span class="m">The bank was never involved, so there is no bank entry.</span></div>`);
+}
+function chqEndBack(id) {
+  const { out, rc } = chqPair(id); if (!out) return;
+  if (!confirm('Did ' + chqWho(out) + ' give cheque ' + out.no + ' back without presenting it?\n\nThe payment is undone (they are owed ' + rs(out.amt) + ' again) and the cheque goes back into Cheques in hand.')) return;
+  if (locked(today())) return lockMsg();
+  GemAcct.unsettleCheque(D, out); out.status = 'Cancelled'; out.retDate = today(); out.retReason = 'Given back unpresented';
+  if (rc) { rc.status = 'Pending'; delete rc.endTo; delete rc.endDate; }
+  log('Endorsed cheque ' + out.no + ' given back by ' + chqWho(out) + '; back in hand'); save(); go();
+}
+/* our cheque that paid an expense: keep the expense as still owed, or remove it with the cheque (written wrongly) */
+function chqCancelExp(c) {
+  const x = c.expId ? D.exp.find(y => y.id === c.expId) : (D.pexp || []).find(y => y.id === c.pexpId), z = c.pexpId && x ? S(x.stone) : null, canRemove = !c.pexpId || owned(z);
+  form('Cancel cheque ' + e(c.no) + ' (' + rs(c.amt) + ')', [{ k: 'how', l: 'What about the expense?', o: [{ v: 'keep', t: 'Keep the expense – it is still owed (Outstanding expenses)' }, ...(canRemove ? [{ v: 'remove', t: 'Remove the expense too (cheque written by mistake)' }] : [])] }, { k: 'why', l: 'Reason (stop payment, written wrongly…)' }], { how: 'keep' }, r => {
+    if (locked(today())) return lockMsg(), false;
+    c.status = 'Cancelled'; c.retReason = r.why || 'Cancelled'; c.retDate = today();
+    if (r.how === 'remove') { c.voidAll = true; if (c.expId) D.exp = D.exp.filter(y => y.id !== c.expId); else if (x) { const p = D.purchases.find(y => y.id === x.purchase) || {}; z.cost = r2((z.cost || 0) - x.amt); if (p.id) p.landed = Math.max(0, (p.landed || 0) - x.amt); D.pexp = D.pexp.filter(y => y.id !== x.id); } log('Cheque ' + c.no + ' cancelled and its expense removed'); }
+    else log('Cheque ' + c.no + ' cancelled; ' + rs(c.amt) + ' is still owed under Outstanding expenses');
+  });
+}
+
+/* ---------------- cheque books: our own leaves, per bank account ---------------- */
+function chqBooksPage() {
+  const B = (D.chqbooks || []), tabs = [['all', 'All'], ['Received', 'Income (received)'], ['Issued', 'Outgoing (issued)'], ['books', 'Cheque books']];
+  const rows = B.map(b => { const L = GemAcct.leaves(D, b); return `<tr class="${b.closed ? 'm' : ''}"><td><b>${e(b.acct)}</b><div class="m">${e(PM.bankName(b.acct))}</div></td><td>${e(b.from)} – ${e(b.to)}</td><td>${b.date || ''}</td><td class="r">${L.list.length}</td><td class="r">${L.used}</td><td class="r">${L.spoiled}</td><td class="r"><b>${L.free}</b></td><td><b>${L.next || (b.closed ? '' : '<span class="bad">finished</span>')}</b></td><td>${b.closed ? 'Closed' : L.free <= 5 && L.free > 0 ? '<span class="bad">Order a new book</span>' : 'In use'}</td><td style="white-space:nowrap"><button class="sm" onclick="chqBookView('${b.id}')">Leaves</button> <button class="sm" onclick="chqLeafSpoil('${b.id}')">Spoil a leaf</button> <button class="sm" onclick="chqBookClose('${b.id}')">${b.closed ? 'Reopen' : 'Close'}</button></td></tr>`; });
+  return `<h1>Cheque Desk</h1><div class="bar"><button class="b1" onclick="chqBookForm()">+ Add cheque book</button>${tabs.map(x => `<button class="${CQ.tab == x[0] ? 'b1' : ''}" onclick="CQ.tab='${x[0]}';go()">${x[1]}</button>`).join('')}</div>
+  <p class="m">A cheque book holds our own cheque leaves for one bank account. When you pay by <b>Our cheque</b> the next free leaf is filled in for you. A leaf is used once a cheque is written on it, even if that cheque is later cancelled; a damaged leaf can be marked spoiled.</p>
+  <div class="card" style="overflow:auto">${tbl(['Account', 'Leaves', 'Received', '#Leaves', '#Used', '#Spoiled', '#Free', 'Next leaf', 'Status', ''], rows)}${B.length ? '' : '<p class="m">No cheque books yet. Press + Add cheque book.</p>'}</div>`;
+}
+function chqBookForm() {
+  const bk = PM.banks(); if (!bk.length) return alert('Create a bank account first (Bank Accounts → + Create bank account).');
+  form('Add cheque book', [{ k: 'acct', l: 'Bank account', o: bk }, { k: 'from', l: 'First leaf number (as printed, e.g. 000101)' }, { k: 'to', l: 'Last leaf number (e.g. 000150)' }, { k: 'date', l: 'Date received', t: 'date' }, { k: 'note', l: 'Note' }], { date: today() }, r => {
+    const a = +String(r.from).replace(/\D/g, ''), z = +String(r.to).replace(/\D/g, '');
+    if (!String(r.from).trim() || !String(r.to).trim() || !(z >= a)) return alert('Enter the first and last leaf numbers (the last must not be smaller).'), false;
+    if (z - a > 1000) return alert('A cheque book of more than 1000 leaves? Check the numbers.'), false;
+    if ((D.chqbooks || []).some(b => b.acct === r.acct && !(z < +String(b.from).replace(/\D/g, '') || a > +String(b.to).replace(/\D/g, '')))) return alert('These leaves overlap another cheque book of ' + r.acct + '.'), false;
+    let to = String(r.to).trim(); const fr = String(r.from).trim(); if (to.length < fr.length) to = to.padStart(fr.length, '0');
+    D.chqbooks = (D.chqbooks || []).concat({ id: uid(), acct: r.acct, from: fr, to, date: r.date, note: r.note || '', spoiled: [] }); log('Cheque book ' + fr + '–' + to + ' added for ' + r.acct);
+  });
+}
+function chqBookView(id) {
+  const b = D.chqbooks.find(x => x.id === id), L = GemAcct.leaves(D, b), d = $('#dlg'); d.className = '';
+  d.innerHTML = `<h3>Leaves ${e(b.from)}–${e(b.to)} · ${e(b.acct)}</h3><div style="max-height:60vh;overflow:auto">${tbl(['Leaf', 'Status', 'Paid to', 'Cheque date', '#Amount'], L.list.map(x => `<tr><td><b>${e(x.no)}</b></td><td>${x.c ? chqTag(x.c) : x.spoiled ? '<span class="tag">Spoiled</span>' + (x.spoiled.why ? ' <span class="m">' + e(x.spoiled.why) + '</span>' : '') : '<span class="m">free</span>'}</td><td>${x.c ? e(chqWho(x.c)) : ''}</td><td>${x.c ? x.c.date : ''}</td><td class="r">${x.c ? rs(x.c.amt) : ''}</td></tr>`))}</div><div class="dlgbar"><button onclick="dlg.close()">Close</button></div>`;
+  d.showModal();
+}
+function chqLeafSpoil(id) {
+  const b = D.chqbooks.find(x => x.id === id), free = GemAcct.leaves(D, b).list.filter(x => !x.c && !x.spoiled).map(x => x.no); if (!free.length) return alert('No free leaves in this book.');
+  form('Mark a leaf spoiled · ' + e(b.acct), [{ k: 'no', l: 'Leaf', o: free }, { k: 'why', l: 'Why (torn, written wrongly…)' }], {}, r => { b.spoiled = (b.spoiled || []).concat({ no: r.no, why: r.why || '', date: today() }); log('Cheque leaf ' + r.no + ' of ' + b.acct + ' spoiled'); });
+}
+function chqBookClose(id) { const b = D.chqbooks.find(x => x.id === id); b.closed = !b.closed; log('Cheque book ' + b.from + '–' + b.to + (b.closed ? ' closed' : ' reopened')); save(); go(); }
+
+/* the Add cheque form fills the next leaf of our bank account for an outgoing cheque */
+(function () {
+  const _f = chqForm;
+  chqForm = function (id, mode) {
+    const old = id ? D.chq.find(x => x.id === id) : null;
+    if (old && mode !== 'new' && (old.endorse || !old.party)) return alert('This cheque was written from a payment (expense or customer cheque passed on). Cancel it and pay again instead of editing it.');
+    _f(id, mode); const d = $('#dlg'), t = d.querySelector('#cx_t'), a = d.querySelector('#cx_c'), n = d.querySelector('#cx_n'), bk = d.querySelector('#cx_b'); if (!t || !a || !n) return;
+    const lab = a.closest('label'); if (lab && lab.firstChild && lab.firstChild.nodeType === 3) lab.firstChild.textContent = 'Our bank account (drawn on, for outgoing)';
+    const fill = () => { if (t.value !== 'Issued' || (n.value && n.dataset.auto !== '1')) return; const x = GemAcct.nextLeaf(D, a.value); n.value = x ? x.no : ''; n.dataset.auto = '1'; if (bk && (!bk.value || bk.dataset.auto === '1')) { bk.value = PM.bankName(a.value); bk.dataset.auto = '1'; } };
+    n.addEventListener('input', () => n.dataset.auto = ''); t.addEventListener('change', fill); a.addEventListener('change', () => { if (n.dataset.auto === '1') n.value = ''; fill(); }); if (!old) fill();
+    const ok = d.querySelector('#ok'), orig = ok.onclick; ok.onclick = function () { if (t.value === 'Issued' && !old && PM.leafUsed(a.value, n.value.trim())) return alert('Cheque ' + n.value + ' on ' + a.value + ' is already used.'); const before = D.chq.length; orig.call(this); const c = D.chq.length > before ? D.chq[D.chq.length - 1] : null; if (c && c.type === 'Issued') { c.own = true; const b = (D.chqbooks || []).find(k => k.acct === c.acct && GemAcct.leaves(D, k).list.some(l => l.no.replace(/\D/g, '') === String(c.no).replace(/\D/g, ''))); if (b) c.book = b.id; save(); } };
+  };
+})();

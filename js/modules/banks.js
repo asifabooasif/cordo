@@ -6,7 +6,7 @@
 const KINDS = [{ v: 'current', t: 'Bank – current account' }, { v: 'savings', t: 'Bank – savings account' }, { v: 'od', t: 'Bank – overdraft / loan account (liability)' }, { v: 'cash', t: 'Cash in hand (till, safe)' }];
 const bankOf = n => (D.banks || []).find(b => b.n === n) || null;
 pages.banks = function () {
-  const Jx = GemAcct.build(D), M = GemAcct.balances(Jx), pend = D.chq.filter(c => c.status == 'Pending');
+  const Jx = GemAcct.build(D), M = GemAcct.balances(Jx), pend = D.chq.filter(c => c.status == 'Pending' && !c.endorse && !c.voidAll);
   const rows = AC().map(a => {
     const b = bankOf(a) || {}, bal = (M['a:' + a] || { bal: 0 }).bal, pr = pend.filter(c => c.acct == a && c.type == 'Received').reduce((s, c) => s + c.amt, 0), pi = pend.filter(c => c.acct == a && c.type == 'Issued').reduce((s, c) => s + c.amt, 0);
     return `<tr><td><b>${e(a)}</b></td><td>${e(b.bank || '')}${b.branch ? '<div class="m">' + e(b.branch) + '</div>' : ''}</td><td>${e(b.no || '')}</td><td>${e((KINDS.find(k => k.v == b.kind) || { t: /^cash/i.test(a) ? 'Cash in hand' : 'Bank' }).t.replace('Bank – ', ''))}</td><td class="r"><b class="${bal < 0 ? 'bad' : ''}">${rs(bal)}</b></td><td class="r m">${pr ? '+' + rs(pr) : ''} ${pi ? '−' + rs(pi) : ''}</td><td><button class="sm" onclick="Books.open('a:${a}')">Ledger</button> <button class="sm" onclick="bankForm('${a}')">Edit</button></td></tr>`;
