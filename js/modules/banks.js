@@ -21,7 +21,7 @@ function bankForm(name) {
     if (!name && AC().includes(n)) return alert('An account with this name already exists.'), false;
     if (name && n !== name && AC().includes(n)) return alert('That name is already used.'), false;
     D.banks = D.banks || []; let m = D.banks.find(b => b.n === name);
-    if (name && n !== name) { if (D.cash.length && !confirm('Rename the account in every Cash Book line too?')) return false; D.cash.forEach(c => { if (c.acct === name) c.acct = n; }); D.chq.forEach(c => { if (c.acct === name) c.acct = n; }); D.exp.forEach(c => { if (c.acct === name) c.acct = n; }); D.accts = AC().map(a => a === name ? n : a); if (D.open && name in D.open) { D.open[n] = D.open[name]; delete D.open[name]; } }
+    if (name && n !== name) { if (D.cash.length && !confirm('Rename the account in every Cash Book line too?')) return false; D.cash.forEach(c => { if (c.acct === name) c.acct = n; }); D.chq.forEach(c => { if (c.acct === name) c.acct = n; }); (D.chqbooks || []).forEach(c => { if (c.acct === name) c.acct = n; }); D.exp.forEach(c => { if (c.acct === name) c.acct = n; }); D.accts = AC().map(a => a === name ? n : a); if (D.open && name in D.open) { D.open[n] = D.open[name]; delete D.open[name]; } }
     const rec = { id: (m && m.id) || uid(), n, kind: r.kind, bank: r.bank || '', branch: r.branch || '', no: r.no || '', holder: r.holder || '' };
     if (m) Object.assign(m, rec); else D.banks.push(rec);
     if (!name) { D.accts = AC().includes(n) ? AC() : [...AC(), n]; if (r.open) { D.open = D.open || {}; D.open[n] = r.open; } }
