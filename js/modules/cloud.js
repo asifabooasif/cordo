@@ -187,5 +187,5 @@ async function addMember(){
   try{await db.doc(`companies/${CID}/members/${em}`).set({email:em,name:nm,role:rl,addedBy:Me.email,t:Date.now()});log('Team: added '+em+' as '+rl);save();renderTeam()}catch(err){alert(friendly(err))}}
 async function setRole(id,rl){try{await db.doc(`companies/${CID}/members/${id}`).update({role:rl});log('Team: '+id+' is now '+rl);save();renderTeam()}catch(err){alert(friendly(err))}}
 async function removeMember(id){if(!confirm('Remove '+id+'? They will no longer be able to open the company.'))return;try{await db.doc(`companies/${CID}/members/${id}`).delete();log('Team: removed '+id);save();renderTeam()}catch(err){alert(friendly(err))}}
-return{start,changed,audit,auditLoad,signOut,retry,addMember,setRole,removeMember,pill,get status(){return status},get auth(){return auth},get fb(){return fb},get enabled(){return CFG.enabled},get pending(){return pend.size}};
+return{start,changed,audit,auditLoad,signOut,retry,addMember,setRole,removeMember,pill,get status(){return status},get enabled(){return CFG.enabled},get pending(){return pend.size}};
 })();
